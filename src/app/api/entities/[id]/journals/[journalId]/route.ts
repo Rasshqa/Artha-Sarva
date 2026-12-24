@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import {
   deleteDraftJournal,
   getJournalEntry,
@@ -7,11 +8,12 @@ import {
 } from "@/services/ledger";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; journalId: string }> },
 ) {
   try {
     const { id, journalId } = await context.params;
+    await requireEntityAccess(request, id);
     const entry = await getJournalEntry(id, journalId);
     if (!entry) {
       return NextResponse.json(
@@ -31,8 +33,12 @@ export async function PATCH(
 ) {
   try {
     const { id, journalId } = await context.params;
+    const session = await requireEntityAccess(request, id);
     const body = await request.json();
-    const entry = await updateDraftJournal(id, journalId, body);
+    const entry = await updateDraftJournal(id, journalId, {
+      ...body,
+      updatedBy: session.actorLabel,
+    });
     return NextResponse.json({ entry });
   } catch (error) {
     return handleApiError(error, "Gagal memperbarui Draf Jurnal");
@@ -40,12 +46,13 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; journalId: string }> },
 ) {
   try {
     const { id, journalId } = await context.params;
-    await deleteDraftJournal(id, journalId);
+    const session = await requireEntityAccess(request, id);
+    await deleteDraftJournal(id, journalId, session.actorLabel);
     return NextResponse.json({ deleted: true });
   } catch (error) {
     return handleApiError(error, "Gagal menghapus Draf Jurnal");

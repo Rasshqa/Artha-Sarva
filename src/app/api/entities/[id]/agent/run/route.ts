@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { runAgentOrchestrator, runAgentRequestSchema } from "@/services/agent";
 
 export const runtime = "nodejs";
@@ -11,6 +12,7 @@ export async function POST(
 ) {
   try {
     const { id: entityId } = await context.params;
+    await requireEntityAccess(request, entityId);
     const rawBody = await request.json().catch(() => ({}));
     const parsed = runAgentRequestSchema.parse(rawBody);
 

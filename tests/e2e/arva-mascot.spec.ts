@@ -30,7 +30,7 @@ test.describe("Arva 2D Avatar, Geometric Brand Logo & Expressive Motion (#18)", 
     test.setTimeout(150_000);
     await page.setViewportSize({ width: 1440, height: 900 });
 
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
 
     // Reset demo for deterministic baseline (allow extra time for cold dev compile)
     await page.getByTestId("reset-demo-button").click();
@@ -138,7 +138,7 @@ test.describe("Arva 2D Avatar, Geometric Brand Logo & Expressive Motion (#18)", 
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.clock.install();
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
 
     const arvaTrigger = page.getByTestId("arva-companion-trigger");
     const arvaSvg = arvaTrigger.locator("svg[data-arva-state]");
@@ -165,7 +165,7 @@ test.describe("Arva 2D Avatar, Geometric Brand Logo & Expressive Motion (#18)", 
   }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
 
     const arvaSvg = page.getByTestId("arva-companion-trigger").locator("svg[data-arva-state]");
     await expect(arvaSvg).toBeVisible();
@@ -187,7 +187,7 @@ test.describe("Arva 2D Avatar, Geometric Brand Logo & Expressive Motion (#18)", 
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
 
     const mobileHeader = page.getByTestId("mobile-header");
     await expect(mobileHeader.getByTestId("artha-sarva-logo")).toBeVisible();

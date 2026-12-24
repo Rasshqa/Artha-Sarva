@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { createDraftJournal, listJournalEntries } from "@/services/ledger";
 import type { JournalEntryStatus } from "@/types/domain";
 
@@ -16,6 +17,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
+    await requireEntityAccess(request, id);
     const { searchParams } = new URL(request.url);
     const statusParam = searchParams.get("status") as JournalEntryStatus | null;
     const status =
@@ -33,8 +35,12 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
+    const session = await requireEntityAccess(request, id);
     const body = await request.json();
-    const entry = await createDraftJournal(id, body);
+    const entry = await createDraftJournal(id, {
+      ...body,
+      createdBy: session.actorLabel,
+    });
     return NextResponse.json({ entry }, { status: 201 });
   } catch (error) {
     return handleApiError(error, "Gagal membuat Draf Jurnal");

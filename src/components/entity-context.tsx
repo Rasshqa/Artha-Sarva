@@ -8,7 +8,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Entity, EntityContext, TaxStatus, TaxpayerType } from "@/types/domain";
+import type {
+  Entity,
+  EntityContext,
+  TaxStatus,
+  TaxpayerType,
+  WorkspaceSession,
+} from "@/types/domain";
 
 const STORAGE_KEY = "artha-sarva:active-entity-id";
 
@@ -18,9 +24,14 @@ interface CreateEntityPayload {
   taxpayerType: TaxpayerType;
   businessType: string;
   npwp?: string;
+  seedSampleData?: boolean;
 }
 
 interface EntityWorkspaceValue {
+  session: WorkspaceSession | null;
+  isAuthenticated: boolean;
+  isSandbox: boolean;
+  actorLabel: string;
   entities: Entity[];
   activeEntityId: string;
   context: EntityContext | null;
@@ -33,19 +44,24 @@ interface EntityWorkspaceValue {
   switchEntity: (entityId: string) => Promise<void>;
   createEntity: (payload: CreateEntityPayload) => Promise<EntityContext>;
   resetDemo: () => Promise<void>;
+  signOut: () => Promise<void>;
+  enterSandbox: () => Promise<void>;
 }
 
 const EntityWorkspaceContext = createContext<EntityWorkspaceValue | null>(null);
 
 export function EntityProvider({
+  initialSession = null,
   initialEntities,
   initialContext,
   children,
 }: {
+  initialSession?: WorkspaceSession | null;
   initialEntities: Entity[];
   initialContext: EntityContext | null;
   children: ReactNode;
 }) {
+  const [session] = useState<WorkspaceSession | null>(initialSession);
   const [entities, setEntities] = useState<Entity[]>(initialEntities);
   const [activeEntityId, setActiveEntityId] = useState<string>(
     initialContext?.entity.id ?? initialEntities[0]?.id ?? "",
@@ -148,9 +164,36 @@ export function EntityProvider({
     await loadEntityContext(activeEntityId);
   }, [activeEntityId, loadEntityContext]);
 
+  const signOut = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.location.assign("/");
+    }
+  }, []);
+
+  const enterSandbox = useCallback(async () => {
+    const res = await fetch("/api/auth/sandbox", { method: "POST" });
+    if (!res.ok) {
+      throw new Error("Gagal beralih ke Sesi Sandbox");
+    }
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.location.assign("/dashboard");
+    }
+  }, []);
+
+  const isAuthenticated = session?.mode === "AUTHENTICATED";
+  const isSandbox = !isAuthenticated;
+  const actorLabel = session?.actorLabel ?? "Akuntan (Demo)";
+
   return (
     <EntityWorkspaceContext.Provider
       value={{
+        session,
+        isAuthenticated,
+        isSandbox,
+        actorLabel,
         entities,
         activeEntityId,
         context,
@@ -163,6 +206,8 @@ export function EntityProvider({
         switchEntity,
         createEntity,
         resetDemo,
+        signOut,
+        enterSandbox,
       }}
     >
       {children}

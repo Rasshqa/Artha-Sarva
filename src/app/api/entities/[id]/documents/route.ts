@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import {
   listSourceDocuments,
   uploadAndExtractSourceDocument,
@@ -31,11 +32,12 @@ function parseDocumentType(raw: unknown): SourceDocumentType | undefined {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await context.params;
+    await requireEntityAccess(request, id);
     const documents = await listSourceDocuments(id);
     return NextResponse.json({ documents });
   } catch (error) {
@@ -49,6 +51,7 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
+    const session = await requireEntityAccess(request, id);
     const contentType = request.headers.get("content-type") ?? "";
 
     let fileName = "";
@@ -117,6 +120,7 @@ export async function POST(
       mimeType,
       buffer,
       documentType,
+      createdBy: session.actorLabel,
     });
     return NextResponse.json({ document }, { status: 201 });
   } catch (error) {

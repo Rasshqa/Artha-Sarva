@@ -1,23 +1,18 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
+import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { getEntityContext } from "@/services/entities";
 
-const uuidSchema = z.string().uuid();
+export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const { id } = await params;
-  if (!uuidSchema.safeParse(id).success) {
-    return NextResponse.json(
-      { error: "ID Entitas tidak valid" },
-      { status: 400 },
-    );
-  }
-
   try {
-    const context = await getEntityContext(id);
+    const { id } = await params;
+    const session = await requireEntityAccess(request, id);
+    const context = await getEntityContext(id, session.ownerScope);
     if (!context) {
       return NextResponse.json(
         { error: "Entitas tidak ditemukan" },
@@ -26,10 +21,6 @@ export async function GET(
     }
     return NextResponse.json(context);
   } catch (error) {
-    console.error("GET /api/entities/[id]/context error:", error);
-    return NextResponse.json(
-      { error: "Gagal memuat konteks Entitas" },
-      { status: 500 },
-    );
+    return handleApiError(error, "Gagal memuat konteks Entitas");
   }
 }

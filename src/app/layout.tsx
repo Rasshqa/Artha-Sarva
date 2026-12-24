@@ -5,6 +5,7 @@ import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { ArvaProvider } from "@/components/arva";
 import { EntityProvider } from "@/components/entity-context";
+import { getServerWorkspaceSession } from "@/lib/auth/session";
 import { getEntityContext, listEntities } from "@/services/entities";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -34,10 +35,12 @@ export default async function RootLayout({
 }: {
   children: ReactNode;
 }) {
-  const entities = await listEntities();
-  const initialContext = entities[0]
-    ? await getEntityContext(entities[0].id)
-    : null;
+  const session = await getServerWorkspaceSession();
+  const entities = session ? await listEntities(session.ownerScope) : [];
+  const initialContext =
+    session && entities[0]
+      ? await getEntityContext(entities[0].id, session.ownerScope)
+      : null;
 
   return (
     <html
@@ -46,6 +49,7 @@ export default async function RootLayout({
     >
       <body className="min-h-screen bg-[#F8F9FA] font-sans text-[#1F1F1F] antialiased">
         <EntityProvider
+          initialSession={session}
           initialEntities={entities}
           initialContext={initialContext}
         >

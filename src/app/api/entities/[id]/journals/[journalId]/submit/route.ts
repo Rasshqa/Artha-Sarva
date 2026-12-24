@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { submitJournalForApproval } from "@/services/ledger";
 
 export async function POST(
@@ -8,8 +9,12 @@ export async function POST(
 ) {
   try {
     const { id, journalId } = await context.params;
+    const session = await requireEntityAccess(request, id);
     const body = await request.json().catch(() => ({}));
-    const approval = await submitJournalForApproval(id, journalId, body);
+    const approval = await submitJournalForApproval(id, journalId, {
+      ...body,
+      requestedBy: session.actorLabel,
+    });
     return NextResponse.json({ approval }, { status: 201 });
   } catch (error) {
     return handleApiError(
