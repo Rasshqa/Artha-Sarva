@@ -148,11 +148,13 @@ test.describe("Percakapan Agen cross-page drawer, attachments & inline HITL (#22
     await page.getByTestId("arva-companion-trigger").click();
     const drawer = page.getByTestId("agent-chat-drawer");
     await expect(drawer).toBeVisible();
+    // Wait for drawer slide-in spring to settle so bounding boxes reflect final layout
+    await page.waitForTimeout(350);
 
     const drawerBox = await drawer.boundingBox();
     if (!drawerBox) throw new Error("Missing drawer boundingBox");
-    expect(drawerBox.width).toBeGreaterThanOrEqual(388);
-    expect(drawerBox.height).toBeGreaterThanOrEqual(800);
+    expect(Math.round(drawerBox.width)).toBeGreaterThanOrEqual(390);
+    expect(Math.round(drawerBox.height)).toBeGreaterThanOrEqual(800);
 
     // Verify >=48px touch targets on primary composer/header buttons
     for (const testId of [
@@ -163,8 +165,8 @@ test.describe("Percakapan Agen cross-page drawer, attachments & inline HITL (#22
     ]) {
       const box = await drawer.getByTestId(testId).boundingBox();
       if (!box) throw new Error(`Missing boundingBox for ${testId}`);
-      expect(box.height, `${testId} height`).toBeGreaterThanOrEqual(48);
-      expect(box.width, `${testId} width`).toBeGreaterThanOrEqual(48);
+      expect(Math.round(box.height), `${testId} height`).toBeGreaterThanOrEqual(48);
+      expect(Math.round(box.width), `${testId} width`).toBeGreaterThanOrEqual(48);
     }
 
     await assertNoHorizontalOverflow(page, "Mobile /dashboard chat drawer");
