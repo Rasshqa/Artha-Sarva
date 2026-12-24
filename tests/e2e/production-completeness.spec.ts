@@ -198,10 +198,14 @@ test.describe("Production Accounting Completeness E2E (#21)", () => {
     const periodSheet = page.getByTestId("create-period-sheet");
     await expect(periodSheet).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    const submitPeriodBox = await periodSheet
-      .getByTestId("submit-new-period-button")
-      .boundingBox();
-    expect(submitPeriodBox?.height ?? 0).toBeGreaterThanOrEqual(48);
+    await expect
+      .poll(async () => {
+        const box = await periodSheet
+          .getByTestId("submit-new-period-button")
+          .boundingBox();
+        return box?.height ?? 0;
+      })
+      .toBeGreaterThanOrEqual(48);
     await periodSheet.getByRole("button", { name: "Batal" }).click();
 
     // Custom Daftar Akun bottom sheet
@@ -210,10 +214,14 @@ test.describe("Production Accounting Completeness E2E (#21)", () => {
     const accountSheet = page.getByTestId("create-account-sheet");
     await expect(accountSheet).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    const submitAccountBox = await accountSheet
-      .getByTestId("submit-new-account-button")
-      .boundingBox();
-    expect(submitAccountBox?.height ?? 0).toBeGreaterThanOrEqual(48);
+    await expect
+      .poll(async () => {
+        const box = await accountSheet
+          .getByTestId("submit-new-account-button")
+          .boundingBox();
+        return box?.height ?? 0;
+      })
+      .toBeGreaterThanOrEqual(48);
     await accountSheet.getByRole("button", { name: "Batal" }).click();
 
     // Document preview bottom sheet on mobile
@@ -236,9 +244,13 @@ test.describe("Production Accounting Completeness E2E (#21)", () => {
     const previewModal = page.getByTestId("document-preview-modal");
     await expect(previewModal).toBeVisible();
     await assertNoHorizontalOverflow(page);
-    const closeBox = await previewModal
-      .getByRole("button", { name: "Tutup Pratinjau" })
-      .boundingBox();
-    expect(closeBox?.height ?? 0).toBeGreaterThanOrEqual(48);
+    await expect
+      .poll(async () => {
+        const box = await previewModal
+          .getByRole("button", { name: "Tutup Pratinjau" })
+          .boundingBox();
+        return box?.height ?? 0;
+      })
+      .toBeGreaterThanOrEqual(48);
   });
 });
