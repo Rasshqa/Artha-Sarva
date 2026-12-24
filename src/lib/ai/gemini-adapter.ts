@@ -19,14 +19,18 @@ export interface GeminiAdapter {
   }): Promise<T>;
 }
 
-const DEFAULT_MODEL_ID = "gemini-2.5-flash";
+const DEFAULT_MODEL_ID = "gemini-2.5-pro";
+
+function getModelId(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL_ID;
+}
 
 export class LiveGeminiAdapter implements GeminiAdapter {
   readonly isStub = false;
 
   async generateText(prompt: string, system?: string): Promise<string> {
     const result = await generateText({
-      model: google(DEFAULT_MODEL_ID),
+      model: google(getModelId()),
       system,
       prompt,
     });
@@ -64,7 +68,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
       }
 
       const result = await generateObject({
-        model: google(DEFAULT_MODEL_ID),
+        model: google(getModelId()),
         system: params.system,
         messages: [{ role: "user", content }],
         schema: params.schema,
@@ -73,7 +77,7 @@ export class LiveGeminiAdapter implements GeminiAdapter {
     }
 
     const result = await generateObject({
-      model: google(DEFAULT_MODEL_ID),
+      model: google(getModelId()),
       system: params.system,
       prompt: params.prompt,
       schema: params.schema,

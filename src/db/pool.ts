@@ -7,7 +7,11 @@ let pool: Pool | null = null;
 let poolConnectionString: string | null = null;
 
 export function getDatabaseUrl(): string {
-  return process.env.DATABASE_URL || DEFAULT_DATABASE_URL;
+  return (
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    DEFAULT_DATABASE_URL
+  );
 }
 
 export function getPool(): Pool {
@@ -20,9 +24,14 @@ export function getPool(): Pool {
     void pool.end();
   }
 
+  const isRemoteSupabase =
+    /supabase\.(co|com)/i.test(connectionString) &&
+    !/sslmode=disable/i.test(connectionString);
+
   pool = new Pool({
     connectionString,
     max: 10,
+    ...(isRemoteSupabase ? { ssl: { rejectUnauthorized: false } } : {}),
   });
   poolConnectionString = connectionString;
   return pool;

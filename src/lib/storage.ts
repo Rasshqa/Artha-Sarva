@@ -25,7 +25,9 @@ function resolveLocalStoragePath(storagePath: string): string {
 }
 
 function getSupabaseConfig(): { url: string; serviceKey: string } | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const url = (
+    process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL
+  )?.trim();
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !serviceKey) return null;
   return { url: url.replace(/\/+$/, ""), serviceKey };
