@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useEntityWorkspace } from "./entity-context";
+import { ArvaCompanion } from "./arva";
 import { CreateEntityModal } from "./create-entity-modal";
 import { MobileEntitySheet } from "./mobile-entity-sheet";
 import { ArthaSarvaLogo } from "./ui/artha-sarva-logo";
@@ -741,6 +742,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
       />
+
+      {/* Floating Arva 2D interactive companion */}
+      <ArvaCompanion />
     </div>
   );
 }
