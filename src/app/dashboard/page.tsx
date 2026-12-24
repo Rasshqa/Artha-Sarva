@@ -17,7 +17,14 @@ import {
 } from "lucide-react";
 import { CreateEntityModal } from "@/components/create-entity-modal";
 import { useEntityWorkspace } from "@/components/entity-context";
-import { formatIdr } from "@/lib/format";
+import {
+  AnimatedCounter,
+  AnimatedRupiah,
+  DashboardSkeleton,
+  MotionFadeIn,
+  StaggerContainer,
+  StaggerItem,
+} from "@/components/motion";
 import type { AccountCategory } from "@/types/domain";
 
 const CATEGORY_LABELS: Record<AccountCategory, string> = {
@@ -71,11 +78,7 @@ export default function DashboardPage() {
         </>
       );
     }
-    return (
-      <div className="mx-auto max-w-6xl rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] leading-5 text-[#444746]">
-        Memuat konteks Entitas...
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   const { entity, accounts, periods } = context;
@@ -127,10 +130,11 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-32 lg:gap-7 lg:pb-8">
       {/* 1. Entity Header */}
-      <section
-        aria-labelledby="active-entity-heading"
-        className="flex flex-wrap items-start justify-between gap-3"
-      >
+      <MotionFadeIn>
+        <section
+          aria-labelledby="active-entity-heading"
+          className="flex flex-wrap items-start justify-between gap-3"
+        >
         <div className="min-w-0 flex flex-col gap-1">
           <p className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#0B57D0]">
             Dashboard Entitas
@@ -167,15 +171,15 @@ export default function DashboardPage() {
             Menyegarkan data Entitas...
           </span>
         )}
-      </section>
+        </section>
+      </MotionFadeIn>
 
       {/* 2. Semantic KPI Row (2x2 compact on mobile, 4 cols on desktop) */}
-      <section
-        aria-label="Ringkasan metrik utama"
-        className="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4 lg:gap-4"
-      >
+      <section aria-label="Ringkasan metrik utama">
+        <StaggerContainer className="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4 lg:gap-4">
         {/* KPI 1: Akun Kas & Bank */}
-        <article className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 lg:gap-4 lg:p-6">
+        <StaggerItem className="h-full min-w-0">
+        <article className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 transition-colors hover:border-[#BDC1C6] lg:gap-4 lg:p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
               Akun Kas &amp; Bank
@@ -186,11 +190,11 @@ export default function DashboardPage() {
             />
           </div>
           <div className="flex min-w-0 flex-col gap-1">
-            <p
-              data-testid="dashboard-cash-balance"
-              className="font-metric truncate text-[16px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums sm:text-[18px] lg:text-[22px] lg:leading-7"
-            >
-              {formatIdr(context.cashBalance)}
+            <p className="font-metric truncate text-[16px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums sm:text-[18px] lg:text-[22px] lg:leading-7">
+              <AnimatedRupiah
+                value={context.cashBalance}
+                testId="dashboard-cash-balance"
+              />
             </p>
             <p className="font-metric text-[12px] leading-4 text-[#5F6368] tabular-nums lg:text-[13px] lg:leading-[18px]">
               {cashAccounts.length} akun aktif
@@ -200,8 +204,10 @@ export default function DashboardPage() {
             </p>
           </div>
         </article>
+        </StaggerItem>
 
         {/* KPI 2: Gerbang Persetujuan (clickable) */}
+        <StaggerItem className="h-full min-w-0">
         <Link
           href="/gerbang-persetujuan"
           className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 transition-colors duration-150 ease-out hover:border-[#BDC1C6] hover:bg-[#F1F3F4]/40 lg:gap-4 lg:p-6"
@@ -216,11 +222,11 @@ export default function DashboardPage() {
             />
           </div>
           <div className="flex min-w-0 flex-col gap-1">
-            <p
-              data-testid="dashboard-pending-approvals"
-              className="font-metric text-[18px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums lg:text-[22px] lg:leading-7"
-            >
-              {context.pendingApprovalCount}
+            <p className="font-metric text-[18px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums lg:text-[22px] lg:leading-7">
+              <AnimatedCounter
+                value={context.pendingApprovalCount}
+                testId="dashboard-pending-approvals"
+              />
             </p>
             {context.pendingApprovalCount > 0 ? (
               <p className="inline-flex items-center gap-1.5 text-[12px] font-medium leading-4 text-[#8A4F00]">
@@ -237,8 +243,10 @@ export default function DashboardPage() {
             )}
           </div>
         </Link>
+        </StaggerItem>
 
         {/* KPI 3: Anomali Terbuka (clickable) */}
+        <StaggerItem className="h-full min-w-0">
         <Link
           href="/rekonsiliasi-anomali"
           className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 transition-colors duration-150 ease-out hover:border-[#BDC1C6] hover:bg-[#F1F3F4]/40 lg:gap-4 lg:p-6"
@@ -257,11 +265,11 @@ export default function DashboardPage() {
             />
           </div>
           <div className="flex min-w-0 flex-col gap-1">
-            <p
-              data-testid="dashboard-open-anomalies"
-              className="font-metric text-[18px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums lg:text-[22px] lg:leading-7"
-            >
-              {context.openAnomalyCount}
+            <p className="font-metric text-[18px] font-semibold leading-6 tracking-[-0.2px] text-[#1F1F1F] tabular-nums lg:text-[22px] lg:leading-7">
+              <AnimatedCounter
+                value={context.openAnomalyCount}
+                testId="dashboard-open-anomalies"
+              />
             </p>
             {context.openAnomalyCount > 0 ? (
               <p className="inline-flex items-center gap-1.5 text-[12px] font-medium leading-4 text-[#B3261E]">
@@ -278,9 +286,11 @@ export default function DashboardPage() {
             )}
           </div>
         </Link>
+        </StaggerItem>
 
         {/* KPI 4: Periode Akuntansi */}
-        <article className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 lg:gap-4 lg:p-6">
+        <StaggerItem className="h-full min-w-0">
+        <article className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 transition-colors hover:border-[#BDC1C6] lg:gap-4 lg:p-6">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
               Periode Akuntansi
@@ -306,6 +316,8 @@ export default function DashboardPage() {
             </p>
           </div>
         </article>
+        </StaggerItem>
+        </StaggerContainer>
       </section>
 
       {/* 3. Langkah Cepat (Stacked action list on mobile, 3 equal cards on desktop) */}
@@ -386,11 +398,11 @@ export default function DashboardPage() {
             </h2>
             <p className="text-[13px] leading-[18px] text-[#5F6368]">
               Total{" "}
-              <strong
-                data-testid="dashboard-account-count"
-                className="font-metric font-semibold text-[#1F1F1F] tabular-nums"
-              >
-                {accounts.length}
+              <strong className="font-metric font-semibold text-[#1F1F1F] tabular-nums">
+                <AnimatedCounter
+                  value={accounts.length}
+                  testId="dashboard-account-count"
+                />
               </strong>{" "}
               akun aktif khusus untuk {entity.name}.
             </p>

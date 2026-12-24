@@ -1,8 +1,11 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { CalendarPlus, ChevronDown, Lock, Plus, X } from "lucide-react";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { ShimmerSkeleton, SPRING_SNAPPY } from "@/components/motion";
 import { ChartOfAccountsSection } from "@/components/ledger/chart-of-accounts-section";
 import { DraftJournalsPanel } from "@/components/ledger/draft-journals-panel";
 import {
@@ -27,6 +30,7 @@ type MobileSubTab = "TERPOSTING" | "DRAF" | "COA";
 export default function JurnalBukuBesarPage() {
   const { context, activeEntityId, refreshContext, showNotice } =
     useEntityWorkspace();
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   const [desktopTab, setDesktopTab] = useState<DesktopTab>("BUKU_BESAR");
   const [mobileSubTab, setMobileSubTab] = useState<MobileSubTab>("TERPOSTING");
@@ -93,8 +97,14 @@ export default function JurnalBukuBesarPage() {
 
   if (!context) {
     return (
-      <div className="mx-auto max-w-6xl rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#444746]">
-        Memuat Daftar Akun &amp; Buku Besar...
+      <div
+        role="status"
+        aria-label="Memuat Daftar Akun & Buku Besar..."
+        className="mx-auto flex max-w-6xl flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6"
+      >
+        <ShimmerSkeleton className="h-6 w-56" />
+        <ShimmerSkeleton className="h-4 w-80 max-w-full" />
+        <ShimmerSkeleton className="h-32 w-full rounded-xl" />
       </div>
     );
   }
@@ -482,7 +492,9 @@ export default function JurnalBukuBesarPage() {
           >
             <span>Buku Besar &amp; Daftar Akun</span>
             {desktopTab === "BUKU_BESAR" && (
-              <span
+              <motion.span
+                layoutId="ledger-desktop-tab-underline"
+                transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY}
                 className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-sm bg-[#0B57D0]"
                 aria-hidden="true"
               />
@@ -504,7 +516,9 @@ export default function JurnalBukuBesarPage() {
               Draf Jurnal ({nonPostedEntries.length})
             </span>
             {desktopTab === "DRAF" && (
-              <span
+              <motion.span
+                layoutId="ledger-desktop-tab-underline"
+                transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY}
                 className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-sm bg-[#0B57D0]"
                 aria-hidden="true"
               />

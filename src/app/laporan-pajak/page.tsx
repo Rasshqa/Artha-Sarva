@@ -1,9 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import { ChevronDown, Download } from "lucide-react";
 import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { SPRING_SNAPPY } from "@/components/motion";
 import { AuditLogSection } from "@/components/reports/audit-log-section";
 import {
   ExportCsvBar,
@@ -32,6 +35,7 @@ export default function LaporanPajakPage() {
   const { context, activeEntityId, refreshContext, showNotice } =
     useEntityWorkspace();
   const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
   const [statements, setStatements] = useState<FinancialStatements | null>(
@@ -277,13 +281,21 @@ export default function LaporanPajakPage() {
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveMobileTab(tab.id)}
-              className={`min-h-[48px] shrink-0 whitespace-nowrap border-b-[3px] px-1 text-[13px] transition-colors duration-150 ease-out ${
+              className={`relative min-h-[48px] shrink-0 whitespace-nowrap px-1 text-[13px] transition-colors duration-150 ease-out ${
                 isActive
-                  ? "border-[#1A73E8] font-semibold text-[#0B57D0]"
-                  : "border-transparent font-medium text-[#444746] hover:text-[#1F1F1F]"
+                  ? "font-semibold text-[#0B57D0]"
+                  : "font-medium text-[#444746] hover:text-[#1F1F1F]"
               }`}
             >
               {tab.label}
+              {isActive && (
+                <motion.span
+                  layoutId="report-mobile-tab-underline"
+                  transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY}
+                  className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-sm bg-[#1A73E8]"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           );
         })}

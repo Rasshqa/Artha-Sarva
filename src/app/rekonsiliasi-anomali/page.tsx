@@ -16,6 +16,12 @@ import {
   Wrench,
 } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
+import {
+  AnimatedCounter,
+  ShimmerSkeleton,
+  StaggerContainer,
+  StaggerItem,
+} from "@/components/motion";
 import { PembukuanSwitcher } from "@/components/pembukuan-switcher";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateId, formatIdr } from "@/lib/format";
@@ -159,8 +165,18 @@ export default function RekonsiliasiAnomaliPage() {
 
   if (!context) {
     return (
-      <div className="mx-auto max-w-6xl rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#444746]">
-        Memuat Rekonsiliasi Bank &amp; Anomali...
+      <div
+        role="status"
+        aria-label="Memuat Rekonsiliasi Bank & Anomali..."
+        className="mx-auto flex max-w-6xl flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6"
+      >
+        <ShimmerSkeleton className="h-6 w-60" />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((idx) => (
+            <ShimmerSkeleton key={idx} className="h-16 w-full rounded-xl" />
+          ))}
+        </div>
+        <ShimmerSkeleton className="h-40 w-full rounded-xl" />
       </div>
     );
   }
@@ -363,14 +379,12 @@ export default function RekonsiliasiAnomaliPage() {
       )}
 
       {/* 4 Semantic KPI Summary Cards (4 columns desktop, 2x2 mobile) */}
-      <section
-        aria-label="Ringkasan status rekonsiliasi"
-        className="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4 lg:gap-4"
-      >
+      <section aria-label="Ringkasan status rekonsiliasi">
+        <StaggerContainer className="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4 lg:gap-4">
         {summaryCards.map((card) => (
+          <StaggerItem key={card.testId} className="h-full min-w-0">
           <div
-            key={card.testId}
-            className="flex h-full items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5 lg:p-4"
+            className="flex h-full items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5 transition-colors hover:border-[#BDC1C6] lg:p-4"
           >
             <div className="flex min-w-0 items-center gap-2">
               <span
@@ -384,13 +398,14 @@ export default function RekonsiliasiAnomaliPage() {
               </span>
             </div>
             <span
-              data-testid={card.testId}
               className={`font-metric shrink-0 text-[18px] font-semibold leading-6 tabular-nums lg:text-[22px] lg:leading-7 ${card.textClass}`}
             >
-              {card.count}
+              <AnimatedCounter value={card.count} testId={card.testId} />
             </span>
           </div>
+          </StaggerItem>
         ))}
+        </StaggerContainer>
       </section>
 
       {/* Single Responsive Import & Action Toolbar */}

@@ -1,6 +1,7 @@
 "use client";
 
 import { History, Lock } from "lucide-react";
+import { ShimmerSkeleton } from "@/components/motion";
 import { formatDateTimeId } from "@/lib/format";
 import type { AuditLog } from "@/types/domain";
 
@@ -68,8 +69,14 @@ export function AuditLogSection({
       </div>
 
       {loading && logs.length === 0 ? (
-        <div className="p-6 text-[13px] text-[#5F6368]">
-          Memuat Jejak Audit...
+        <div className="flex flex-col gap-3 p-6" role="status" aria-label="Memuat Jejak Audit...">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="flex items-center gap-4">
+              <ShimmerSkeleton className="h-4 w-28" />
+              <ShimmerSkeleton className="h-4 w-32" />
+              <ShimmerSkeleton className="h-4 flex-1" />
+            </div>
+          ))}
         </div>
       ) : logs.length === 0 ? (
         <div className="p-6 text-[13px] text-[#444746]">
