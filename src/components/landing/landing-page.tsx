@@ -252,13 +252,13 @@ export function LandingPage() {
             >
               Masuk
             </Link>
-            <Link
+            <a
               href="/dashboard"
               className="inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#1A73E8] px-4 text-[13px] font-medium text-[#FFFFFF] transition-colors hover:bg-[#1557B0] sm:text-[14px]"
             >
               <span>Coba Demo</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            </a>
           </div>
         </div>
       </header>
@@ -306,14 +306,14 @@ export function LandingPage() {
 
             {/* Dual Prominent CTAs (preserving #17 testids) */}
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <Link
+              <a
                 href="/dashboard"
                 data-testid="landing-sandbox-cta"
                 className="drive-pill-shadow inline-flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-[#1A73E8] px-6 text-[14px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#1557B0] sm:text-[15px]"
               >
                 <span>Coba Demo Instan (Tanpa Login)</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
+              </a>
 
               <div className="flex items-center gap-2.5">
                 <Link
@@ -680,13 +680,13 @@ export function LandingPage() {
           </div>
 
           <div className="flex shrink-0 flex-col gap-2.5 sm:flex-row lg:flex-col">
-            <Link
+            <a
               href="/dashboard"
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#1A73E8] px-6 text-[14px] font-semibold text-[#FFFFFF] transition-colors hover:bg-[#1557B0]"
             >
               <span>Mulai Sesi Sandbox</span>
               <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </Link>
+            </a>
             <Link
               href="/daftar"
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-[#747775] bg-[#FFFFFF] px-6 text-[14px] font-medium text-[#1F1F1F] transition-colors hover:bg-[#F1F3F4]"
