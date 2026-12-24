@@ -13,6 +13,7 @@ import type { SourceDocumentType } from "@/types/domain";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_UPLOAD_FILES = 5;
