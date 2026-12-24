@@ -79,10 +79,17 @@ test.describe("Production Accounting Completeness E2E (#21)", () => {
     await expect(previewModal).toBeHidden();
 
     // 2. Submit to Gerbang Persetujuan & open side-by-side preview there
+    const submitDraftResPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes("/draft-journal") &&
+        res.request().method() === "POST",
+      { timeout: 30_000 },
+    );
     await docRow
       .getByRole("button", { name: "Ajukan ke Gerbang Persetujuan" })
       .click();
-    await expect(page.getByText(/Gerbang Persetujuan/i).first()).toBeVisible();
+    const submitDraftRes = await submitDraftResPromise;
+    expect(submitDraftRes.status()).toBe(201);
 
     await page.goto("/gerbang-persetujuan", { waitUntil: "networkidle" });
     const approvalCard = page
