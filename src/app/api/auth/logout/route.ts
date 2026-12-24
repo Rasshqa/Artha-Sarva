@@ -6,6 +6,7 @@ import {
   parseCookieHeader,
 } from "@/lib/auth/sandbox-cookie";
 import { clearAuthCookie } from "@/lib/auth/session";
+import { logAuthEvent } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,7 @@ export async function POST(request: Request) {
     const token = cookieMap.get(AUTH_COOKIE_NAME);
     if (token) {
       await getAuthAdapter().signOut(token);
+      logAuthEvent("auth.logout.succeeded", { hadToken: true });
     }
 
     const response = NextResponse.json({ ok: true });

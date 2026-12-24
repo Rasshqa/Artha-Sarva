@@ -4,6 +4,7 @@ import {
   attachSandboxCookie,
   resolveSessionFromRequest,
 } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getEntityContext, resetDemoWorkspace } from "@/services/entities";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,13 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
+
+    const rateLimited = enforceRateLimit(
+      request,
+      "demo_reset",
+      session.ownerScope,
+    );
+    if (rateLimited) return rateLimited;
 
     const { entities, activeEntityId } = await resetDemoWorkspace(
       session.ownerScope,

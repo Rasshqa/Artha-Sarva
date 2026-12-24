@@ -220,7 +220,13 @@ describe("Dokumen Sumber Preview & Metadata API (Postgres Integration)", () => {
       const badDoc = await uploadAndExtractSourceDocument(entityA.id, {
         fileName: name,
         mimeType: mime,
-        buffer: Buffer.from("<script>alert(1)</script>", "utf8"),
+        buffer:
+          name.endsWith(".xlsx")
+            ? Buffer.concat([
+                Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+                Buffer.from("<script>alert(1)</script>", "utf8"),
+              ])
+            : Buffer.from("<script>alert(1)</script>", "utf8"),
         documentType: "OTHER",
       });
       const res = await getDocumentFileRoute(

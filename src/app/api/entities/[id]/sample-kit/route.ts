@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { loadSyntheticSampleKit } from "@/services/documents";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,9 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
-    await requireEntityAccess(request, id);
+    const session = await requireEntityAccess(request, id);
+    const rateLimited = enforceRateLimit(request, "upload", session.ownerScope);
+    if (rateLimited) return rateLimited;
     const result = await loadSyntheticSampleKit(id);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

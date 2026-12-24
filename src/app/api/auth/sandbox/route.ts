@@ -9,6 +9,7 @@ import {
   verifySandboxSessionToken,
 } from "@/lib/auth/sandbox-cookie";
 import { attachSandboxCookie, clearAuthCookie } from "@/lib/auth/session";
+import { logAuthEvent } from "@/lib/logger";
 import { listEntities } from "@/services/entities";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function POST(request: Request) {
     const sandboxSessionId = existingSid ?? randomUUID();
     const ownerScope = `demo:${sandboxSessionId}`;
     const entities = await listEntities(ownerScope);
+    logAuthEvent("auth.sandbox.entered", { reused: Boolean(existingSid) });
 
     const response = NextResponse.json({
       mode: "SANDBOX",

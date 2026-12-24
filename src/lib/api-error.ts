@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { AuthError } from "@/lib/auth/auth-adapter";
+import { logApiError } from "@/lib/logger";
 import { LedgerError } from "@/services/ledger";
 
 export function handleApiError(error: unknown, fallbackMessage: string) {
@@ -36,6 +37,6 @@ export function handleApiError(error: unknown, fallbackMessage: string) {
       { status: 400 },
     );
   }
-  console.error(fallbackMessage, error);
+  logApiError("api.unhandled_error", error, { fallbackMessage });
   return NextResponse.json({ error: fallbackMessage }, { status: 500 });
 }

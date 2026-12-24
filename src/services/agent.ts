@@ -15,6 +15,7 @@ import {
   sanitizeProviderErrorMessage,
   withTimeoutAndRetry,
 } from "@/lib/ai/resilience";
+import { logAgentEvent } from "@/lib/logger";
 import { searchTaxRegulation } from "@/lib/tax-regulations";
 import {
   checkDuplicateDocuments,
@@ -2049,6 +2050,15 @@ export async function runAgentOrchestrator(
     ],
   );
   const runId = createRes.rows[0].id;
+  const runStartedAtMs = Date.now();
+  logAgentEvent("agent.run.started", {
+    runId,
+    entityId,
+    triggerMode,
+    adapterMode: initialAdapterMode,
+    modelId: resolvedModelId,
+    chatMode: Boolean(options.chatMode),
+  });
 
   options.onEvent?.({
     type: "run_started",
@@ -2214,6 +2224,16 @@ export async function runAgentOrchestrator(
         fallbackUsed = true;
         finalAdapterMode = "STUB";
         fallbackReason = sanitizeProviderErrorMessage(liveErr);
+        logAgentEvent(
+          "agent.run.fallback_activated",
+          {
+            runId,
+            entityId,
+            modelId: resolvedModelId,
+            reason: fallbackReason,
+          },
+          "warn",
+        );
 
         options.onEvent?.({
           type: "fallback_activated",
@@ -2311,11 +2331,31 @@ export async function runAgentOrchestrator(
     );
 
     const completedRun = mapRun(updatedRes.rows[0], rec.recordedCalls);
+    logAgentEvent("agent.run.completed", {
+      runId,
+      entityId,
+      status: finalStatus,
+      adapterMode: finalAdapterMode,
+      fallbackUsed,
+      toolCallCount: rec.recordedCalls.length,
+      pendingApprovalCount: pendingApprovalIds.length,
+      durationMs: Math.max(0, Date.now() - runStartedAtMs),
+    });
     options.onEvent?.({ type: "run_completed", run: completedRun });
     return completedRun;
   } catch (err) {
     const errorMessage =
       err instanceof Error ? err.message : "Eksekusi Agen Pembukuan gagal";
+    logAgentEvent(
+      "agent.run.failed",
+      {
+        runId,
+        entityId,
+        errorMessage,
+        durationMs: Math.max(0, Date.now() - runStartedAtMs),
+      },
+      "error",
+    );
     await query(
       `UPDATE agent_runs
        SET status = 'FAILED', error_message = $1, completed_at = now()

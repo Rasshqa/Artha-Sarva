@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { assertValidUploadSignature } from "@/lib/upload-validation";
 import {
   listSourceDocuments,
   uploadAndExtractSourceDocument,
@@ -52,6 +54,8 @@ export async function POST(
   try {
     const { id } = await context.params;
     const session = await requireEntityAccess(request, id);
+    const rateLimited = enforceRateLimit(request, "upload", session.ownerScope);
+    if (rateLimited) return rateLimited;
     const contentType = request.headers.get("content-type") ?? "";
 
     let fileName = "";
@@ -114,6 +118,8 @@ export async function POST(
         );
       }
     }
+
+    assertValidUploadSignature({ fileName, mimeType, buffer });
 
     const document = await uploadAndExtractSourceDocument(id, {
       fileName,

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { assertValidUploadSignature } from "@/lib/upload-validation";
 import {
   type UploadedChatFile,
   sendConversationMessage,
@@ -42,6 +44,12 @@ export async function POST(
   try {
     const { id: entityId, conversationId } = await context.params;
     const session = await requireEntityAccess(request, entityId);
+    const chatLimited = enforceRateLimit(
+      request,
+      "chat_message",
+      session.ownerScope,
+    );
+    if (chatLimited) return chatLimited;
     const contentType = request.headers.get("content-type") ?? "";
 
     let content = "";
@@ -108,6 +116,23 @@ export async function POST(
       activePeriodId = parsed.activePeriodId;
       attachmentDocumentIds = parsed.attachmentDocumentIds;
       streamMode = parsed.stream;
+    }
+
+    if (files.length > 0) {
+      const uploadLimited = enforceRateLimit(
+        request,
+        "upload",
+        session.ownerScope,
+      );
+      if (uploadLimited) return uploadLimited;
+    }
+
+    for (const file of files) {
+      assertValidUploadSignature({
+        fileName: file.fileName,
+        mimeType: file.mimeType,
+        buffer: file.buffer,
+      });
     }
 
     const validated = sendConversationMessageSchema.parse({
