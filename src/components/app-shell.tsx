@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
-  AlertTriangle,
   BookOpen,
-  Building2,
-  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
   FileBarChart2,
-  FileUp,
+  FileCheck2,
+  FileText,
+  Home,
   LayoutDashboard,
-  Menu,
+  MoreVertical,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -19,32 +20,63 @@ import {
 } from "lucide-react";
 import { useEntityWorkspace } from "./entity-context";
 import { CreateEntityModal } from "./create-entity-modal";
+import { MobileEntitySheet } from "./mobile-entity-sheet";
+import { ArthaSarvaLogo } from "./ui/artha-sarva-logo";
+import { StatusBadge } from "./ui/status-badge";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/dokumen-agen", label: "Dokumen & Agen", icon: FileUp },
-  { href: "/jurnal-buku-besar", label: "Jurnal & Buku Besar", icon: BookOpen },
+interface NavItem {
+  href: string;
+  label: string;
+  subtitle?: string;
+  icon: typeof LayoutDashboard;
+  hasApprovalBadge?: boolean;
+}
+
+const NAV_GROUPS: { group: string; items: NavItem[] }[] = [
   {
-    href: "/rekonsiliasi-anomali",
-    label: "Rekonsiliasi & Anomali",
-    icon: AlertTriangle,
+    group: "HARIAN",
+    items: [
+      { href: "/", label: "Dashboard", icon: LayoutDashboard },
+      { href: "/dokumen-agen", label: "Dokumen & Agen", icon: FileText },
+      {
+        href: "/gerbang-persetujuan",
+        label: "Gerbang Persetujuan",
+        icon: ShieldCheck,
+        hasApprovalBadge: true,
+      },
+    ],
   },
   {
-    href: "/gerbang-persetujuan",
-    label: "Gerbang Persetujuan",
-    icon: ShieldCheck,
-    badge: 0,
+    group: "PEMBUKUAN",
+    items: [
+      {
+        href: "/jurnal-buku-besar",
+        label: "Jurnal & Buku Besar",
+        icon: BookOpen,
+      },
+      {
+        href: "/rekonsiliasi-anomali",
+        label: "Rekonsiliasi & Anomali",
+        icon: FileCheck2,
+      },
+    ],
   },
   {
-    href: "/laporan-pajak",
-    label: "Laporan & Pajak",
-    subtitle: "+ Jejak Audit",
-    icon: FileBarChart2,
+    group: "LAPORAN",
+    items: [
+      {
+        href: "/laporan-pajak",
+        label: "Laporan & Pajak",
+        subtitle: "+ Jejak Audit",
+        icon: FileBarChart2,
+      },
+    ],
   },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const {
     entities,
     activeEntityId,
@@ -56,246 +88,655 @@ export function AppShell({ children }: { children: ReactNode }) {
     switchEntity,
     resetDemo,
   } = useEntityWorkspace();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [mobileEntitySheetOpen, setMobileEntitySheetOpen] = useState(false);
+  const [demoPopoverOpen, setDemoPopoverOpen] = useState(false);
+  const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
 
   const activeEntity = context?.entity;
   const activePeriod = context?.periods[0];
   const pendingApprovalCount = context?.pendingApprovalCount ?? 0;
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col bg-slate-950 text-slate-100">
-      <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-        <div>
-          <span className="text-base font-bold tracking-tight text-white">
-            Artha Sarva
-          </span>
-          <p className="text-[11px] text-slate-400">
-            Pembukuan Agen AI &bull; SAK EMKM
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          aria-label="Tutup navigasi"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white lg:hidden"
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
+  // Close popovers and mobile sheets on route changes
+  useEffect(() => {
+    if (pathname) {
+      setDemoPopoverOpen(false);
+      setMobileOverflowOpen(false);
+      setMobileEntitySheetOpen(false);
+    }
+  }, [pathname]);
 
-      {/* Entitas Switcher */}
-      <div className="border-b border-slate-800 px-4 py-4">
-        <div className="flex items-center justify-between">
-          <label
-            htmlFor="entity-switcher"
-            className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400"
-          >
-            <Building2 className="h-3.5 w-3.5" />
-            Entitas Aktif
-          </label>
-          <button
-            type="button"
-            onClick={() => setCreateModalOpen(true)}
-            data-testid="open-create-entity-button"
-            className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-slate-700"
-          >
-            <Plus className="h-3 w-3" />
-            Baru
-          </button>
-        </div>
+  // Dismiss popovers on Escape or outside click
+  useEffect(() => {
+    if (!demoPopoverOpen && !mobileOverflowOpen) return;
 
-        <select
-          id="entity-switcher"
-          data-testid="entity-switcher"
-          value={activeEntityId}
-          disabled={loadingContext || resetting}
-          onChange={(e) => void switchEntity(e.target.value)}
-          className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-white focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
-        >
-          {entities.map((entity) => (
-            <option key={entity.id} value={entity.id}>
-              {entity.name}
-            </option>
-          ))}
-        </select>
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setDemoPopoverOpen(false);
+        setMobileOverflowOpen(false);
+      }
+    }
 
-        {activeEntity && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-            <span
-              data-testid="active-entity-tax-badge"
-              className={`rounded-full px-2 py-0.5 font-semibold ${
-                activeEntity.taxStatus === "PKP"
-                  ? "bg-sky-500/20 text-sky-300"
-                  : "bg-emerald-500/20 text-emerald-300"
-              }`}
-            >
-              {activeEntity.taxStatus === "PKP" ? "PKP" : "Non-PKP"}
-            </span>
-            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-slate-300">
-              {activeEntity.taxpayerType === "BADAN" ? "Badan" : "Orang Pribadi"}
-            </span>
-          </div>
-        )}
-      </div>
+    function handlePointerDown(event: MouseEvent) {
+      if (
+        headerRef.current &&
+        event.target instanceof Node &&
+        !headerRef.current.contains(event.target)
+      ) {
+        setDemoPopoverOpen(false);
+        setMobileOverflowOpen(false);
+      }
+    }
 
-      {/* 6-View Navigation */}
-      <nav aria-label="Navigasi utama" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            item.href === "/"
-              ? pathname === "/"
-              : pathname.startsWith(item.href);
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+    };
+  }, [demoPopoverOpen, mobileOverflowOpen]);
 
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileMenuOpen(false)}
-              className={`flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                isActive
-                  ? "bg-emerald-600/20 text-emerald-300"
-                  : "text-slate-300 hover:bg-slate-900 hover:text-white"
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>
-                  {item.label}
-                  {item.subtitle && (
-                    <span className="block text-[10px] font-normal text-slate-400">
-                      {item.subtitle}
-                    </span>
-                  )}
-                </span>
-              </span>
-              {typeof item.badge === "number" && (
-                <span
-                  data-testid="approval-gate-badge"
-                  className={`tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    pendingApprovalCount > 0
-                      ? "bg-amber-400 text-slate-950"
-                      : "bg-slate-800 text-slate-200"
-                  }`}
-                >
-                  {pendingApprovalCount}
-                </span>
-              )}
-            </Link>
-          );
-        })}
-      </nav>
+  function handleUploadCtaClick() {
+    router.push("/dokumen-agen?focus=upload");
+    window.dispatchEvent(new Event("artha-sarva:focus-upload"));
+  }
 
-      {/* Active Periode Akuntansi Footer */}
-      <div className="border-t border-slate-800 px-4 py-3.5 text-xs text-slate-300">
-        <div className="flex items-center gap-2 text-slate-400">
-          <CalendarClock className="h-3.5 w-3.5" />
-          <span>Periode Akuntansi</span>
-        </div>
-        <div className="mt-1 flex items-center justify-between">
-          <span className="font-medium text-white" data-testid="active-period-label">
-            {activePeriod?.label ?? "Belum tersedia"}
-          </span>
-          {activePeriod && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                activePeriod.status === "TERBUKA"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "bg-amber-500/20 text-amber-300"
-              }`}
-            >
-              {activePeriod.status === "TERBUKA" ? "Terbuka" : "Tutup Buku"}
-            </span>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+  function handleOpenCreateFromMobileSheet() {
+    setMobileEntitySheetOpen(false);
+    setCreateModalOpen(true);
+  }
+
+  const taxLabel = activeEntity?.taxStatus === "PKP" ? "PKP" : "Non-PKP";
+  const taxpayerLabel =
+    activeEntity?.taxpayerType === "BADAN" ? "Badan" : "Orang Pribadi";
+  const periodStatusLabel =
+    activePeriod?.status === "TUTUP_BUKU" ? "Tutup Buku" : "Terbuka";
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-72 shrink-0 lg:block">{sidebarContent}</aside>
+    <div className="flex min-h-screen flex-col bg-[#F8F9FA]">
+      {/* Sticky Top App Bar (Desktop + Mobile) */}
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 border-b border-[#DADCE0] bg-[#FFFFFF]"
+      >
+        {/* Desktop Top Utility Bar (>= 1024px) */}
+        <div className="hidden h-16 items-center justify-between gap-4 px-6 lg:flex xl:px-8">
+          <div className="flex shrink-0 items-center">
+            <Link
+              href="/"
+              className="rounded-lg focus-visible:outline-2 focus-visible:outline-[#0B57D0]"
+            >
+              <ArthaSarvaLogo />
+            </Link>
+          </div>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <button
-            type="button"
-            aria-label="Tutup menu navigasi"
-            className="fixed inset-0 bg-slate-900/60"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="relative z-10 w-72 max-w-[85vw]">
-            {sidebarContent}
-          </aside>
-        </div>
-      )}
-
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Synthetic-Data Notice Banner & Reset Data Demo */}
-        <header
-          data-testid="synthetic-data-banner"
-          className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-amber-950 lg:px-8"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs sm:text-sm">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Buka menu navigasi"
-                data-testid="mobile-menu-button"
-                className="rounded-lg border border-amber-300 bg-white p-1.5 text-slate-700 hover:bg-amber-100 lg:hidden"
+          {/* Center: Native Entitas Switcher + Classification Chips + Create CTA */}
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="relative flex items-center">
+              <label htmlFor="entity-switcher" className="sr-only">
+                Entitas Aktif
+              </label>
+              <select
+                id="entity-switcher"
+                data-testid="entity-switcher"
+                aria-label="Entitas Aktif"
+                value={activeEntityId}
+                disabled={loadingContext || resetting}
+                onChange={(e) => void switchEntity(e.target.value)}
+                className="cursor-pointer appearance-none rounded-lg border border-[#DADCE0] bg-[#F8F9FA] py-1.5 pr-8 pl-3 text-[14px] font-medium leading-5 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/30 disabled:opacity-60"
               >
-                <Menu className="h-4 w-4" />
-              </button>
-              <span className="rounded-md bg-amber-200/80 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-900">
-                Mode Demo Instan
-              </span>
-              <span>
-                Seluruh data UMKM bersifat{" "}
-                <strong>100% sintetis/fiktif</strong> (tanpa PII atau data
-                keuangan nyata).
-              </span>
+                {entities.map((entity) => (
+                  <option key={entity.id} value={entity.id}>
+                    {entity.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 h-4 w-4 text-[#5F6368]"
+                aria-hidden="true"
+              />
             </div>
+
+            {activeEntity && (
+              <>
+                <StatusBadge
+                  testId="active-entity-tax-badge"
+                  variant={
+                    activeEntity.taxStatus === "PKP" ? "info" : "success"
+                  }
+                  className="shrink-0"
+                >
+                  {taxLabel}
+                </StatusBadge>
+                <StatusBadge variant="neutral" className="shrink-0">
+                  {taxpayerLabel}
+                </StatusBadge>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(true)}
+              data-testid="open-create-entity-button"
+              className="inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-3 py-1.5 text-[14px] font-medium leading-5 text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#D3E3FD]/40"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Entitas Baru</span>
+            </button>
+          </div>
+
+          {/* Right: Period Pill, Synthetic Data Indicator, Reset Button */}
+          <div className="flex shrink-0 items-center gap-2">
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium leading-4 ${
+                activePeriod?.status === "TUTUP_BUKU"
+                  ? "bg-[#FEF7E0] text-[#8A4F00]"
+                  : "bg-[#E6F4EA] text-[#137333]"
+              }`}
+            >
+              <span
+                className={`h-2 w-2 shrink-0 rounded-full ${
+                  activePeriod?.status === "TUTUP_BUKU"
+                    ? "bg-[#F9AB00]"
+                    : "bg-[#137333]"
+                }`}
+                aria-hidden="true"
+              />
+              <span data-testid="active-period-label">
+                {activePeriod?.label ?? "Belum tersedia"}
+              </span>
+              {activePeriod && (
+                <>
+                  <span aria-hidden="true">&bull;</span>
+                  <span>{periodStatusLabel}</span>
+                </>
+              )}
+            </span>
+
+            <button
+              type="button"
+              data-testid="synthetic-data-banner"
+              aria-expanded={demoPopoverOpen}
+              aria-controls="synthetic-data-popover"
+              onClick={() => {
+                setMobileOverflowOpen(false);
+                setDemoPopoverOpen((prev) => !prev);
+              }}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#FEF7E0] px-3 py-1 text-[12px] font-medium leading-4 text-[#8A4F00] transition-colors duration-150 ease-out hover:bg-[#FDE9B0]"
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-[#F9AB00]"
+                aria-hidden="true"
+              />
+              <span>Data Demo Sintetis</span>
+            </button>
 
             <button
               type="button"
               onClick={() => void resetDemo()}
               disabled={resetting}
               data-testid="reset-demo-button"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-950 shadow-xs transition-colors hover:bg-amber-100 disabled:opacity-60"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-4 py-1.5 text-[12px] font-medium leading-4 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60"
             >
               <RotateCcw
                 className={`h-3.5 w-3.5 ${resetting ? "animate-spin" : ""}`}
+                aria-hidden="true"
               />
-              {resetting ? "Mereset..." : "Reset Data Demo"}
+              <span>{resetting ? "Mereset..." : "Reset Data Demo"}</span>
             </button>
           </div>
-        </header>
+        </div>
 
-        {notice && (
-          <div
-            role="status"
-            data-testid="workspace-notice"
-            className="flex items-center justify-between border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-900 lg:px-8"
+        {/* Mobile Compact Sticky Header (< 1024px) */}
+        <div className="lg:hidden" data-testid="mobile-header">
+          <div className="flex min-h-[64px] items-center justify-between gap-2 px-3">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <Link
+                href="/"
+                aria-label="Beranda Artha Sarva"
+                className="shrink-0 rounded-lg"
+              >
+                <ArthaSarvaLogo showWordmark={false} compact />
+              </Link>
+
+              <button
+                type="button"
+                data-testid="mobile-entity-switcher-trigger"
+                onClick={() => {
+                  setDemoPopoverOpen(false);
+                  setMobileOverflowOpen(false);
+                  setMobileEntitySheetOpen(true);
+                }}
+                aria-label={`Ganti atau tambah entitas aktif: ${activeEntity?.name ?? "Pilih Entitas"}`}
+                className="inline-flex min-h-[48px] min-w-0 flex-1 items-center gap-1 rounded-full px-2 text-left transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
+              >
+                <span className="min-w-0 truncate text-[14px] font-semibold leading-5 text-[#1F1F1F]">
+                  {activeEntity?.name ?? "Pilih Entitas"}
+                </span>
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-[#5F6368]"
+                  aria-hidden="true"
+                />
+              </button>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                data-testid="mobile-demo-pill"
+                aria-expanded={demoPopoverOpen}
+                aria-controls="synthetic-data-popover"
+                onClick={() => {
+                  setMobileOverflowOpen(false);
+                  setDemoPopoverOpen((prev) => !prev);
+                }}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#FEF7E0] px-2.5 py-1 text-[12px] font-medium leading-4 text-[#8A4F00]"
+              >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F9AB00]"
+                  aria-hidden="true"
+                />
+                <span>Demo</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="mobile-overflow-button"
+                aria-label="Menu opsi dan reset data demo"
+                aria-expanded={mobileOverflowOpen}
+                aria-controls="mobile-overflow-menu"
+                onClick={() => {
+                  setDemoPopoverOpen(false);
+                  setMobileOverflowOpen((prev) => !prev);
+                }}
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full text-[#444746] transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
+              >
+                <MoreVertical className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-[#DADCE0]/60 bg-[#F8F9FA] px-4 py-1.5">
+            <span className="truncate text-[12px] font-medium leading-4 text-[#444746]">
+              {taxLabel} &bull; {activePeriod?.label ?? "Periode belum ada"}{" "}
+              &bull; {periodStatusLabel}
+            </span>
+            <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium leading-4 text-[#137333]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Aktif</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Shared Synthetic-Data Disclaimer Popover (single DOM instance) */}
+        {demoPopoverOpen && (
+          <section
+            id="synthetic-data-popover"
+            data-testid="synthetic-data-popover"
+            aria-label="Informasi Mode Demo Instan"
+            className="m3-dialog-shadow absolute top-[calc(100%+6px)] right-3 z-40 w-[min(340px,calc(100vw-24px))] rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-4 lg:right-8"
           >
-            <span>{notice}</span>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#FEF7E0] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#8A4F00]">
+                  Mode Demo Instan
+                </span>
+                <p className="mt-1 text-[13px] leading-[18px] text-[#444746]">
+                  Seluruh data UMKM bersifat{" "}
+                  <strong className="font-semibold text-[#1F1F1F]">
+                    100% sintetis/fiktif
+                  </strong>{" "}
+                  (tanpa PII atau data keuangan nyata).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDemoPopoverOpen(false)}
+                aria-label="Tutup pemberitahuan mode demo"
+                className="-mr-1 -mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#5F6368] hover:bg-[#F1F3F4]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Mobile Overflow Menu */}
+        {mobileOverflowOpen && (
+          <div
+            id="mobile-overflow-menu"
+            data-testid="mobile-overflow-menu"
+            role="menu"
+            aria-label="Menu opsi pembukuan demo"
+            className="m3-dialog-shadow absolute top-[62px] right-3 z-40 flex w-[min(320px,calc(100vw-24px))] flex-col gap-3 rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-4 lg:hidden"
+          >
+            <div className="flex flex-col gap-1 rounded-xl bg-[#FEF7E0] p-3 text-[#8A4F00]">
+              <span className="text-[12px] font-semibold uppercase tracking-wide">
+                Mode Demo Instan
+              </span>
+              <p className="text-[12px] leading-4">
+                Seluruh data UMKM bersifat{" "}
+                <strong className="font-semibold">
+                  100% sintetis/fiktif
+                </strong>{" "}
+                (tanpa PII atau data keuangan nyata).
+              </p>
+            </div>
+
             <button
               type="button"
-              onClick={clearNotice}
-              className="ml-4 text-emerald-700 hover:text-emerald-950"
+              role="menuitem"
+              onClick={() => {
+                setMobileOverflowOpen(false);
+                void resetDemo();
+              }}
+              disabled={resetting}
+              data-testid="mobile-reset-demo-button"
+              className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[14px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60"
             >
-              Tutup
+              <RotateCcw
+                className={`h-4 w-4 ${resetting ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span>{resetting ? "Mereset..." : "Reset Data Demo"}</span>
             </button>
           </div>
         )}
+      </header>
 
-        <main className="flex-1 px-4 py-6 lg:px-8">{children}</main>
+      {/* Global Notice Bar */}
+      {notice && (
+        <div
+          role="status"
+          data-testid="workspace-notice"
+          className="flex items-center justify-between gap-4 border-b border-[#DADCE0] bg-[#E6F4EA] px-4 py-2.5 text-[13px] font-medium text-[#137333] lg:px-8"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={clearNotice}
+            className="shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-[#137333] hover:bg-[#137333]/10"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {/* Workspace Body: Left Rail + Main Canvas */}
+      <div className="flex flex-1">
+        {/* Desktop Left Navigation Rail (264px, #F8F9FA) */}
+        <aside
+          aria-label="Menu navigasi desktop"
+          className="hidden w-[264px] shrink-0 flex-col gap-6 border-r border-[#DADCE0] bg-[#F8F9FA] p-4 lg:flex"
+        >
+          <div>
+            <button
+              type="button"
+              onClick={handleUploadCtaClick}
+              data-testid="sidebar-upload-cta"
+              className="drive-pill-shadow inline-flex min-h-[48px] items-center gap-3 rounded-full border border-[#DADCE0]/70 bg-[#FFFFFF] px-6 py-3 text-[14px] font-medium leading-5 text-[#1F1F1F] transition-shadow duration-150 ease-out"
+            >
+              <Plus className="h-5 w-5 text-[#1A73E8]" aria-hidden="true" />
+              <span>Unggah Dokumen</span>
+            </button>
+          </div>
+
+          <nav className="flex flex-col gap-6" aria-label="Navigasi utama">
+            {NAV_GROUPS.map((section) => (
+              <div key={section.group} className="flex flex-col gap-1">
+                <div className="px-3 pb-1">
+                  <span className="text-[12px] font-semibold uppercase leading-4 tracking-[0.5px] text-[#5F6368]">
+                    {section.group}
+                  </span>
+                </div>
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    item.href === "/"
+                      ? pathname === "/"
+                      : pathname.startsWith(item.href);
+
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex items-center justify-between gap-2 rounded-full px-3 py-2.5 text-[14px] font-medium leading-5 transition-colors duration-150 ease-out ${
+                        isActive
+                          ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
+                          : "text-[#444746] hover:bg-[#F1F3F4]"
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Icon
+                          className={`h-[18px] w-[18px] shrink-0 ${
+                            isActive ? "text-[#041E49]" : "text-[#5F6368]"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate">{item.label}</span>
+                          {item.subtitle && (
+                            <span
+                              className={`block text-[11px] font-normal leading-4 ${
+                                isActive ? "text-[#041E49]/80" : "text-[#5F6368]"
+                              }`}
+                            >
+                              {item.subtitle}
+                            </span>
+                          )}
+                        </span>
+                      </span>
+
+                      {item.hasApprovalBadge && (
+                        <span
+                          data-testid="approval-gate-badge"
+                          className={`font-metric inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-medium tabular-nums ${
+                            pendingApprovalCount > 0
+                              ? "bg-[#FEF7E0] text-[#8A4F00]"
+                              : "bg-[#F1F3F4] text-[#444746]"
+                          }`}
+                        >
+                          {pendingApprovalCount}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+        </aside>
+
+        {/* Main Content Canvas with Mobile Bottom Nav Clearance */}
+        <main className="min-w-0 flex-1 bg-[#F8F9FA] px-4 py-5 pb-28 lg:px-8 lg:py-8 lg:pb-8">
+          {children}
+        </main>
       </div>
 
+      {/* Fixed 5-Tab Material 3 Mobile Bottom Navigation Bar (< 1024px) */}
+      <nav
+        data-testid="mobile-bottom-nav"
+        aria-label="Navigasi bawah mobile"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#DADCE0] bg-[#FFFFFF] pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        <div className="mx-auto grid h-[80px] max-w-lg grid-cols-5 items-center px-1">
+          <Link
+            href="/"
+            data-testid="mobile-nav-beranda"
+            aria-current={pathname === "/" ? "page" : undefined}
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-1 ${
+              pathname === "/"
+                ? "text-[#041E49]"
+                : "text-[#444746] hover:text-[#1F1F1F]"
+            }`}
+          >
+            <span
+              className={`inline-flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                pathname === "/" ? "bg-[#D3E3FD]" : ""
+              }`}
+            >
+              <Home className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span
+              className={`text-[11px] leading-4 ${
+                pathname === "/" ? "font-semibold" : "font-medium"
+              }`}
+            >
+              Beranda
+            </span>
+          </Link>
+
+          <Link
+            href="/dokumen-agen"
+            data-testid="mobile-nav-dokumen"
+            aria-current={
+              pathname.startsWith("/dokumen-agen") ? "page" : undefined
+            }
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-1 ${
+              pathname.startsWith("/dokumen-agen")
+                ? "text-[#041E49]"
+                : "text-[#444746] hover:text-[#1F1F1F]"
+            }`}
+          >
+            <span
+              className={`inline-flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                pathname.startsWith("/dokumen-agen") ? "bg-[#D3E3FD]" : ""
+              }`}
+            >
+              <FileText className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span
+              className={`text-[11px] leading-4 ${
+                pathname.startsWith("/dokumen-agen")
+                  ? "font-semibold"
+                  : "font-medium"
+              }`}
+            >
+              Dokumen
+            </span>
+          </Link>
+
+          <Link
+            href="/gerbang-persetujuan"
+            data-testid="mobile-nav-persetujuan"
+            aria-current={
+              pathname.startsWith("/gerbang-persetujuan") ? "page" : undefined
+            }
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-1 ${
+              pathname.startsWith("/gerbang-persetujuan")
+                ? "text-[#041E49]"
+                : "text-[#444746] hover:text-[#1F1F1F]"
+            }`}
+          >
+            <span
+              className={`relative inline-flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                pathname.startsWith("/gerbang-persetujuan") ? "bg-[#D3E3FD]" : ""
+              }`}
+            >
+              <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+              <span
+                data-testid="mobile-approval-gate-badge"
+                className={`font-metric absolute -top-0.5 right-1 inline-flex h-4 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums ${
+                  pendingApprovalCount > 0
+                    ? "bg-[#FEF7E0] text-[#8A4F00]"
+                    : "bg-[#F1F3F4] text-[#444746]"
+                }`}
+              >
+                {pendingApprovalCount}
+              </span>
+            </span>
+            <span
+              className={`text-[11px] leading-4 ${
+                pathname.startsWith("/gerbang-persetujuan")
+                  ? "font-semibold"
+                  : "font-medium"
+              }`}
+            >
+              Persetujuan
+            </span>
+          </Link>
+
+          <Link
+            href="/jurnal-buku-besar"
+            data-testid="mobile-nav-buku"
+            aria-current={
+              pathname.startsWith("/jurnal-buku-besar") ||
+              pathname.startsWith("/rekonsiliasi-anomali")
+                ? "page"
+                : undefined
+            }
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-1 ${
+              pathname.startsWith("/jurnal-buku-besar") ||
+              pathname.startsWith("/rekonsiliasi-anomali")
+                ? "text-[#041E49]"
+                : "text-[#444746] hover:text-[#1F1F1F]"
+            }`}
+          >
+            <span
+              className={`inline-flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                pathname.startsWith("/jurnal-buku-besar") ||
+                pathname.startsWith("/rekonsiliasi-anomali")
+                  ? "bg-[#D3E3FD]"
+                  : ""
+              }`}
+            >
+              <BookOpen className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span
+              className={`text-[11px] leading-4 ${
+                pathname.startsWith("/jurnal-buku-besar") ||
+                pathname.startsWith("/rekonsiliasi-anomali")
+                  ? "font-semibold"
+                  : "font-medium"
+              }`}
+            >
+              Buku
+            </span>
+          </Link>
+
+          <Link
+            href="/laporan-pajak"
+            data-testid="mobile-nav-laporan"
+            aria-current={
+              pathname.startsWith("/laporan-pajak") ? "page" : undefined
+            }
+            className={`flex min-h-[48px] flex-col items-center justify-center gap-1 ${
+              pathname.startsWith("/laporan-pajak")
+                ? "text-[#041E49]"
+                : "text-[#444746] hover:text-[#1F1F1F]"
+            }`}
+          >
+            <span
+              className={`inline-flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-150 ${
+                pathname.startsWith("/laporan-pajak") ? "bg-[#D3E3FD]" : ""
+              }`}
+            >
+              <FileBarChart2 className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <span
+              className={`text-[11px] leading-4 ${
+                pathname.startsWith("/laporan-pajak")
+                  ? "font-semibold"
+                  : "font-medium"
+              }`}
+            >
+              Laporan
+            </span>
+          </Link>
+        </div>
+      </nav>
+
+      {/* Mobile Entity Switcher Bottom Sheet (closes before CreateEntityModal opens) */}
+      <MobileEntitySheet
+        open={mobileEntitySheetOpen}
+        onClose={() => setMobileEntitySheetOpen(false)}
+        onOpenCreateEntity={handleOpenCreateFromMobileSheet}
+      />
+
+      {/* Responsive Tambah Entitas UMKM Dialog / Bottom Sheet */}
       <CreateEntityModal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}

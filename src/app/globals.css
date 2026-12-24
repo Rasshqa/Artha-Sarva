@@ -1,28 +1,110 @@
 @import "tailwindcss";
 
 :root {
-  --surface-canvas: #f8fafc;
-  --surface-card: #ffffff;
-  --ink-primary: #0f172a;
-  --ink-muted: #475569;
-  --border-subtle: #e2e8f0;
-  --accent-emerald: #047857;
+  --color-primary: #1a73e8;
+  --color-on-primary: #ffffff;
+  --color-primary-hover: #1557b0;
+  --color-primary-ink: #0b57d0;
+  --color-primary-container: #d3e3fd;
+  --color-on-primary-container: #041e49;
+  --color-logo-blue: #4285f4;
+
+  --color-surface: #ffffff;
+  --color-surface-canvas: #f8f9fa;
+  --color-surface-hover: #f1f3f4;
+  --color-on-surface: #1f1f1f;
+  --color-on-surface-variant: #444746;
+  --color-on-surface-muted: #5f6368;
+
+  --color-outline: #dadce0;
+  --color-outline-strong: #bdc1c6;
+  --color-outline-input: #747775;
+
+  --color-info-container: #e8f0fe;
+  --color-on-info-container: #0b57d0;
+
+  --color-success: #137333;
+  --color-success-container: #e6f4ea;
+  --color-success-dot: #34a853;
+
+  --color-warning: #8a4f00;
+  --color-warning-container: #fef7e0;
+  --color-warning-accent: #f9ab00;
+  --color-warning-dot: #fbbc05;
+
+  --color-error: #c5221f;
+  --color-error-container: #fce8e6;
+  --color-on-error-container: #b3261e;
+  --color-error-dot: #ea4335;
+
+  --radius-dialog: 24px;
 }
 
-body {
-  background-color: var(--surface-canvas);
-  color: var(--ink-primary);
-  font-family:
-    "Plus Jakarta Sans",
-    "Inter",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
+@layer base {
+  body {
+    background-color: var(--color-surface-canvas);
+    color: var(--color-on-surface);
+    font-family: var(--font-jakarta, "Plus Jakarta Sans"), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-primary-ink);
+    outline-offset: 2px;
+  }
+}
+
+.font-headline,
+.font-title,
+.font-body,
+.font-label {
+  font-family: var(--font-jakarta, "Plus Jakarta Sans"), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-metric {
+  font-family: var(--font-roboto, "Roboto"), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.drive-pill-shadow {
+  box-shadow:
+    0 1px 2px 0 rgba(60, 64, 67, 0.3),
+    0 1px 3px 1px rgba(60, 64, 67, 0.15);
+}
+
+.drive-pill-shadow:hover {
+  box-shadow:
+    0 1px 3px 0 rgba(60, 64, 67, 0.3),
+    0 4px 8px 3px rgba(60, 64, 67, 0.15);
+}
+
+.m3-dialog-shadow {
+  box-shadow:
+    0 8px 12px 6px rgba(60, 64, 67, 0.15),
+    0 4px 4px 0 rgba(60, 64, 67, 0.3);
+}
+
+.m3-sheet-shadow {
+  box-shadow: 0 -4px 16px rgba(60, 64, 67, 0.18);
+}
+
+.m3-fab-shadow {
+  box-shadow:
+    0 4px 8px 3px rgba(60, 64, 67, 0.15),
+    0 1px 3px 0 rgba(60, 64, 67, 0.3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
