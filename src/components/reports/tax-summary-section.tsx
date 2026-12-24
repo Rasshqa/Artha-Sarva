@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, BookOpen, ExternalLink, Send, ShieldCheck } from "lucide-react";
+import { AnimatedRupiah, ShimmerSkeleton } from "@/components/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateTimeId, formatIdr } from "@/lib/format";
 import type { TaxRegulationCitation, TaxSummary } from "@/types/domain";
@@ -125,8 +126,13 @@ export function TaxSummarySection({
       </div>
 
       {loading || !taxSummary ? (
-        <div className="p-6 text-[13px] text-[#5F6368]">
-          Menghitung Ringkasan Pajak...
+        <div className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4 lg:p-6" role="status" aria-label="Menghitung Ringkasan Pajak...">
+          {[0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="flex flex-col gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+              <ShimmerSkeleton className="h-3.5 w-24" />
+              <ShimmerSkeleton className="h-6 w-32" />
+            </div>
+          ))}
         </div>
       ) : (
         <div className="flex flex-col gap-5 p-5 lg:p-6">
@@ -138,7 +144,7 @@ export function TaxSummarySection({
                   Omzet Periode Ini
                 </p>
                 <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
-                  {formatIdr(taxSummary.periodGrossTurnover)}
+                  <AnimatedRupiah value={taxSummary.periodGrossTurnover} />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
@@ -146,7 +152,7 @@ export function TaxSummarySection({
                   Omzet Kumulatif Tahunan
                 </p>
                 <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
-                  {formatIdr(taxSummary.cumulativeAnnualTurnover)}
+                  <AnimatedRupiah value={taxSummary.cumulativeAnnualTurnover} />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
@@ -154,18 +160,18 @@ export function TaxSummarySection({
                   DPP Kena Pajak (Bebas: {formatIdr(taxSummary.exemptTurnover)})
                 </p>
                 <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
-                  {formatIdr(taxSummary.taxableBase)}
+                  <AnimatedRupiah value={taxSummary.taxableBase} />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#137333]/25 bg-[#E6F4EA] p-4">
                 <p className="text-[12px] font-semibold leading-4 text-[#137333]">
                   PPh Final 0,5% Terutang
                 </p>
-                <p
-                  className="font-metric text-[22px] font-semibold leading-7 text-[#137333] tabular-nums"
-                  data-testid="tax-net-payable-value"
-                >
-                  {formatIdr(taxSummary.netTaxPayable)}
+                <p className="font-metric text-[22px] font-semibold leading-7 text-[#137333] tabular-nums">
+                  <AnimatedRupiah
+                    value={taxSummary.netTaxPayable}
+                    testId="tax-net-payable-value"
+                  />
                 </p>
               </div>
             </div>
@@ -176,29 +182,29 @@ export function TaxSummarySection({
                   DPP Penjualan Periode
                 </p>
                 <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
-                  {formatIdr(taxSummary.periodGrossTurnover)}
+                  <AnimatedRupiah value={taxSummary.periodGrossTurnover} />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
                 <p className="text-[12px] font-medium leading-4 text-[#444746]">
                   PPN Keluaran (2120)
                 </p>
-                <p
-                  className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums"
-                  data-testid="ppn-keluaran-value"
-                >
-                  {formatIdr(taxSummary.ppnKeluaran)}
+                <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
+                  <AnimatedRupiah
+                    value={taxSummary.ppnKeluaran}
+                    testId="ppn-keluaran-value"
+                  />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
                 <p className="text-[12px] font-medium leading-4 text-[#444746]">
                   PPN Masukan (1140)
                 </p>
-                <p
-                  className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums"
-                  data-testid="ppn-masukan-value"
-                >
-                  {formatIdr(taxSummary.ppnMasukan)}
+                <p className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums">
+                  <AnimatedRupiah
+                    value={taxSummary.ppnMasukan}
+                    testId="ppn-masukan-value"
+                  />
                 </p>
               </div>
               <div className="flex flex-col justify-between gap-2 rounded-xl border border-[#137333]/25 bg-[#E6F4EA] p-4">
@@ -209,11 +215,11 @@ export function TaxSummarySection({
                       ? "PPN Lebih Bayar"
                       : "PPN Nihil"}
                 </p>
-                <p
-                  className="font-metric text-[22px] font-semibold leading-7 text-[#137333] tabular-nums"
-                  data-testid="tax-net-payable-value"
-                >
-                  {formatIdr(Math.abs(taxSummary.netTaxPayable))}
+                <p className="font-metric text-[22px] font-semibold leading-7 text-[#137333] tabular-nums">
+                  <AnimatedRupiah
+                    value={Math.abs(taxSummary.netTaxPayable)}
+                    testId="tax-net-payable-value"
+                  />
                 </p>
               </div>
             </div>

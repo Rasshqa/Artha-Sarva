@@ -1,6 +1,7 @@
 "use client";
 
 import { Lock, RotateCcw, Search, X } from "lucide-react";
+import { ShimmerSkeleton } from "@/components/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatIdr } from "@/lib/format";
 import type { JournalEntry } from "@/types/domain";
@@ -102,8 +103,14 @@ export function PostedLedgerTable({
 
         {/* Loading / Empty states */}
         {loading ? (
-          <div className="p-6 text-[14px] text-[#5F6368]">
-            Memuat Jurnal Terposting...
+          <div className="flex flex-col gap-3 p-6" role="status" aria-label="Memuat Jurnal Terposting...">
+            {[0, 1, 2].map((idx) => (
+              <div key={idx} className="flex items-center justify-between gap-4 border-b border-[#DADCE0] pb-3 last:border-b-0 last:pb-0">
+                <ShimmerSkeleton className="h-4 w-28" />
+                <ShimmerSkeleton className="h-4 flex-1" />
+                <ShimmerSkeleton className="h-4 w-24" />
+              </div>
+            ))}
           </div>
         ) : entries.length === 0 ? (
           <div className="p-6 text-[14px] text-[#444746]">
