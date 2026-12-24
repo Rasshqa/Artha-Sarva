@@ -28,6 +28,8 @@ interface EntityWorkspaceValue {
   resetting: boolean;
   notice: string | null;
   clearNotice: () => void;
+  showNotice: (message: string) => void;
+  refreshContext: () => Promise<void>;
   switchEntity: (entityId: string) => Promise<void>;
   createEntity: (payload: CreateEntityPayload) => Promise<EntityContext>;
   resetDemo: () => Promise<void>;
@@ -140,6 +142,11 @@ export function EntityProvider({
   }, []);
 
   const clearNotice = useCallback(() => setNotice(null), []);
+  const showNotice = useCallback((message: string) => setNotice(message), []);
+  const refreshContext = useCallback(async () => {
+    if (!activeEntityId) return;
+    await loadEntityContext(activeEntityId);
+  }, [activeEntityId, loadEntityContext]);
 
   return (
     <EntityWorkspaceContext.Provider
@@ -151,6 +158,8 @@ export function EntityProvider({
         resetting,
         notice,
         clearNotice,
+        showNotice,
+        refreshContext,
         switchEntity,
         createEntity,
         resetDemo,

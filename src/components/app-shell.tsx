@@ -61,6 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const activeEntity = context?.entity;
   const activePeriod = context?.periods[0];
+  const pendingApprovalCount = context?.pendingApprovalCount ?? 0;
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-slate-950 text-slate-100">
@@ -172,9 +173,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               {typeof item.badge === "number" && (
                 <span
                   data-testid="approval-gate-badge"
-                  className="tabular-nums rounded-full bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-200"
+                  className={`tabular-nums rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    pendingApprovalCount > 0
+                      ? "bg-amber-400 text-slate-950"
+                      : "bg-slate-800 text-slate-200"
+                  }`}
                 >
-                  {item.badge}
+                  {pendingApprovalCount}
                 </span>
               )}
             </Link>

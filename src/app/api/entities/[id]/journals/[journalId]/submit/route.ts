@@ -1,0 +1,20 @@
+import { NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-error";
+import { submitJournalForApproval } from "@/services/ledger";
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string; journalId: string }> },
+) {
+  try {
+    const { id, journalId } = await context.params;
+    const body = await request.json().catch(() => ({}));
+    const approval = await submitJournalForApproval(id, journalId, body);
+    return NextResponse.json({ approval }, { status: 201 });
+  } catch (error) {
+    return handleApiError(
+      error,
+      "Gagal mengajukan Draf Jurnal ke Gerbang Persetujuan",
+    );
+  }
+}

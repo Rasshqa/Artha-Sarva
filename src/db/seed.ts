@@ -132,6 +132,201 @@ export async function seedEntityDefaults(
   );
 }
 
+interface SeedJournalEntrySpec {
+  entryNumber: string;
+  entryDate: string;
+  description: string;
+  rationale: string;
+  lines: Array<{
+    accountCode: string;
+    debit: number;
+    credit: number;
+    memo: string;
+  }>;
+}
+
+const DEMO_LEDGER_SEEDS: Record<TaxStatus, SeedJournalEntrySpec[]> = {
+  NON_PKP: [
+    {
+      entryNumber: "JRN-202612-0001",
+      entryDate: "2026-12-01",
+      description: "Setoran modal awal & saldo kas/bank operasional kedai",
+      rationale: "Saldo awal periode Desember 2026 untuk Warung Kopi Nusantara (Demo)",
+      lines: [
+        { accountCode: "1120", debit: 35000000, credit: 0, memo: "Saldo awal rekening operasional BCA" },
+        { accountCode: "1110", debit: 5000000, credit: 0, memo: "Dana kas kecil harian kedai" },
+        { accountCode: "1210", debit: 18000000, credit: 0, memo: "Mesin espresso, grinder & peralatan bar" },
+        { accountCode: "3110", debit: 0, credit: 58000000, memo: "Modal disetor pemilik UMKM" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0002",
+      entryDate: "2026-12-05",
+      description: "Pembelian bahan baku biji kopi, susu & sirup",
+      rationale: "Pengadaan bahan baku produksi minuman minggu ke-1",
+      lines: [
+        { accountCode: "5110", debit: 6500000, credit: 0, memo: "Pembelian biji kopi arabika & susu segar" },
+        { accountCode: "1120", debit: 0, credit: 6500000, memo: "Transfer BCA ke pemasok bahan baku" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0003",
+      entryDate: "2026-12-10",
+      description: "Pendapatan penjualan kedai kopi minggu 1–2",
+      rationale: "Rekap penjualan kasir tunai dan settlement QRIS",
+      lines: [
+        { accountCode: "1120", debit: 14500000, credit: 0, memo: "Settlement QRIS masuk rekening BCA" },
+        { accountCode: "1110", debit: 4000000, credit: 0, memo: "Penerimaan tunai kasir kedai" },
+        { accountCode: "4110", debit: 0, credit: 18500000, memo: "Penjualan minuman & makanan kedai" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0004",
+      entryDate: "2026-12-15",
+      description: "Pembayaran sewa tempat & utilitas listrik/air Desember 2026",
+      rationale: "Biaya operasional tetap bulanan kedai",
+      lines: [
+        { accountCode: "5220", debit: 4500000, credit: 0, memo: "Sewa ruko kedai Desember 2026" },
+        { accountCode: "5230", debit: 1250000, credit: 0, memo: "Tagihan PLN, PDAM & internet kedai" },
+        { accountCode: "1120", debit: 0, credit: 5750000, memo: "Pembayaran via transfer Bank BCA" },
+      ],
+    },
+  ],
+  PKP: [
+    {
+      entryNumber: "JRN-202612-0001",
+      entryDate: "2026-12-01",
+      description: "Saldo awal modal, kas bank & persediaan dagang CV",
+      rationale: "Saldo awal periode Desember 2026 untuk CV Dagang Sejahtera Mandiri (Demo)",
+      lines: [
+        { accountCode: "1120", debit: 85000000, credit: 0, memo: "Saldo awal Bank BCA Operasional" },
+        { accountCode: "1150", debit: 35000000, credit: 0, memo: "Stok persediaan barang dagang awal" },
+        { accountCode: "3110", debit: 0, credit: 120000000, memo: "Modal disetor sekutu CV" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0002",
+      entryDate: "2026-12-06",
+      description: "Pembelian barang dagang dari pemasok PKP (termasuk PPN Masukan 11%)",
+      rationale: "Faktur pembelian grosir dengan Faktur Pajak Masukan 11%",
+      lines: [
+        { accountCode: "5110", debit: 20000000, credit: 0, memo: "DPP pembelian barang dagang" },
+        { accountCode: "1140", debit: 2200000, credit: 0, memo: "PPN Masukan 11% dapat dikreditkan" },
+        { accountCode: "1120", debit: 0, credit: 22200000, memo: "Transfer Bank BCA ke pemasok" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0003",
+      entryDate: "2026-12-12",
+      description: "Penjualan distribusi B2B (termasuk PPN Keluaran 11%)",
+      rationale: "Penjualan barang dagang ke pelanggan korporasi dengan PPN Keluaran 11%",
+      lines: [
+        { accountCode: "1120", debit: 44400000, credit: 0, memo: "Pelunasan transfer masuk Bank BCA" },
+        { accountCode: "4110", debit: 0, credit: 40000000, memo: "DPP penjualan barang dagang" },
+        { accountCode: "2120", debit: 0, credit: 4400000, memo: "PPN Keluaran 11% wajib pungut" },
+      ],
+    },
+    {
+      entryNumber: "JRN-202612-0004",
+      entryDate: "2026-12-16",
+      description: "Pembayaran gaji staf & perlengkapan operasional gudang",
+      rationale: "Beban gaji dan operasional distribusi Desember 2026",
+      lines: [
+        { accountCode: "5210", debit: 9500000, credit: 0, memo: "Gaji staf administrasi & gudang" },
+        { accountCode: "5240", debit: 1800000, credit: 0, memo: "Perlengkapan kemasan & operasional" },
+        { accountCode: "1120", debit: 0, credit: 11300000, memo: "Pembayaran via Bank BCA Operasional" },
+      ],
+    },
+  ],
+};
+
+async function seedDemoLedgerEntries(
+  client: PoolClient,
+  entityId: string,
+  taxStatus: TaxStatus,
+): Promise<void> {
+  const periodRes = await client.query<{ id: string }>(
+    `SELECT id FROM accounting_periods
+     WHERE entity_id = $1 AND start_date = $2 AND end_date = $3
+     LIMIT 1`,
+    [entityId, DEFAULT_PERIOD.startDate, DEFAULT_PERIOD.endDate],
+  );
+  const periodId = periodRes.rows[0]?.id;
+  if (!periodId) return;
+
+  const accountsRes = await client.query<{ id: string; code: string }>(
+    "SELECT id, code FROM chart_of_accounts WHERE entity_id = $1",
+    [entityId],
+  );
+  const accountIdByCode = new Map(accountsRes.rows.map((r) => [r.code, r.id]));
+
+  const specs = DEMO_LEDGER_SEEDS[taxStatus];
+  for (const spec of specs) {
+    const existing = await client.query<{ id: string }>(
+      "SELECT id FROM journal_entries WHERE entity_id = $1 AND entry_number = $2",
+      [entityId, spec.entryNumber],
+    );
+    if (existing.rows.length > 0) continue;
+
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO journal_entries (
+         entity_id, period_id, entry_number, entry_date, description,
+         status, source_type, rationale, created_by
+       )
+       VALUES ($1, $2, $3, $4, $5, 'DRAFT', 'SEED', $6, 'Sistem Demo')
+       RETURNING id`,
+      [
+        entityId,
+        periodId,
+        spec.entryNumber,
+        spec.entryDate,
+        spec.description,
+        spec.rationale,
+      ],
+    );
+    const entryId = inserted.rows[0].id;
+
+    for (let idx = 0; idx < spec.lines.length; idx++) {
+      const line = spec.lines[idx];
+      const accountId = accountIdByCode.get(line.accountCode);
+      if (!accountId) {
+        throw new Error(`Akun seed ${line.accountCode} tidak ditemukan`);
+      }
+      await client.query(
+        `INSERT INTO journal_lines (journal_entry_id, entity_id, account_id, line_no, debit, credit, memo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [entryId, entityId, accountId, idx + 1, line.debit, line.credit, line.memo],
+      );
+    }
+
+    await client.query(
+      `UPDATE journal_entries
+       SET status = 'POSTED', posted_by = 'Sistem Demo', posted_at = $2::timestamptz
+       WHERE id = $1`,
+      [entryId, `${spec.entryDate}T09:00:00Z`],
+    );
+
+    const totalDebit = spec.lines.reduce((sum, l) => sum + l.debit, 0);
+    await client.query(
+      `INSERT INTO audit_logs (entity_id, actor, action, target_type, target_id, rationale, before_state, after_state)
+       VALUES ($1, 'Sistem Demo', 'SEED_POSTED_JOURNAL', 'JOURNAL_ENTRY', $2, $3, NULL, $4::jsonb)`,
+      [
+        entityId,
+        entryId,
+        spec.rationale,
+        JSON.stringify({
+          entryNumber: spec.entryNumber,
+          entryDate: spec.entryDate,
+          description: spec.description,
+          status: "POSTED",
+          totalDebit,
+          totalCredit: totalDebit,
+        }),
+      ],
+    );
+  }
+}
+
 async function insertDemoEntities(client: PoolClient): Promise<void> {
   for (const seed of DEMO_ENTITIES) {
     await client.query(
@@ -148,6 +343,7 @@ async function insertDemoEntities(client: PoolClient): Promise<void> {
       ],
     );
     await seedEntityDefaults(client, seed.id, seed.taxStatus);
+    await seedDemoLedgerEntries(client, seed.id, seed.taxStatus);
   }
 }
 
@@ -168,6 +364,7 @@ export async function resetDemoData(): Promise<void> {
   await ensureMigrated();
   await withTransaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock(724902)");
+    await client.query("SET LOCAL app.allow_demo_reset = 'true'");
     await client.query("DELETE FROM entities");
     await insertDemoEntities(client);
   });
