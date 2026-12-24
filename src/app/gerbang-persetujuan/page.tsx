@@ -5,6 +5,7 @@ import {
   AlertTriangle, CheckCircle2, ChevronDown, Edit3, FileText, Landmark, Lock,
   PauseCircle, ShieldCheck, XCircle,
 } from "lucide-react";
+import { useArvaOptional } from "@/components/arva";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
@@ -332,6 +333,7 @@ function EditAndApprovePanel({
 
 export default function GerbangPersetujuanPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
+  const arva = useArvaOptional();
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -456,6 +458,13 @@ export default function GerbangPersetujuanPage() {
               ? "Ringkasan Pajak berhasil difinalisasi dan dicatat di Jejak Audit."
               : "Jurnal Terposting berhasil dibukukan secara permanen ke Buku Besar.";
       showNotice(message);
+      arva?.triggerReaction(decision === "REJECT" ? "understanding" : "thanks", {
+        durationMs: 4500,
+        bubble: {
+          title: decision === "REJECT" ? "Pengajuan Ditolak" : "Terima Kasih!",
+          message,
+        },
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Gagal memproses keputusan");
     } finally {
