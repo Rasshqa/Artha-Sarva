@@ -12,6 +12,7 @@ import {
   Send,
   Sparkles,
 } from "lucide-react";
+import { AgentPanel } from "@/components/agent-panel";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
 import type { SourceDocument, SourceDocumentType } from "@/types/domain";
@@ -213,7 +214,7 @@ export default function DokumenAgenPage() {
             Dokumen &amp; Agen Pembukuan
           </p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Dokumen Sumber &amp; Ekstraksi Cerdas
+            Dokumen Sumber &amp; Agen Pembukuan
           </h1>
           <p className="mt-1 text-sm text-slate-600">
             Entitas aktif:{" "}
@@ -245,6 +246,14 @@ export default function DokumenAgenPage() {
           {errorMsg}
         </div>
       )}
+
+      <AgentPanel
+        entityId={activeEntityId}
+        entityName={context.entity.name}
+        onRunFinished={async () => {
+          await Promise.all([fetchDocuments(), refreshContext()]);
+        }}
+      />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">

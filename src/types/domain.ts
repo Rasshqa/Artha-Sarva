@@ -49,6 +49,7 @@ export interface EntityContext {
   accounts: ChartOfAccount[];
   periods: AccountingPeriod[];
   pendingApprovalCount: number;
+  openAnomalyCount: number;
   cashBalance: number;
 }
 
@@ -359,3 +360,89 @@ export interface TaxSummary {
   createdAt: string;
   updatedAt: string;
 }
+
+export type AgentRunTriggerMode = "WORKFLOW" | "COMMAND_BAR";
+
+export type AgentRunStatus =
+  | "RUNNING"
+  | "AWAITING_APPROVAL"
+  | "COMPLETED"
+  | "FAILED";
+
+export type AgentToolCategory = "AUTONOMOUS" | "HITL_GATED";
+
+export type AgentToolCallStatus = "SUCCESS" | "ERROR";
+
+export interface AgentToolCall {
+  id: string;
+  runId: string;
+  entityId: string;
+  stepIndex: number;
+  toolName: string;
+  toolCategory: AgentToolCategory;
+  args: Record<string, unknown>;
+  outcome: Record<string, unknown> | null;
+  outcomeSummary: string;
+  status: AgentToolCallStatus;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface AgentRun {
+  id: string;
+  entityId: string;
+  triggerMode: AgentRunTriggerMode;
+  instruction: string;
+  adapterMode: "LIVE" | "STUB";
+  status: AgentRunStatus;
+  planSteps: string[];
+  summary: string;
+  pendingApprovalIds: string[];
+  errorMessage: string | null;
+  actor: string;
+  startedAt: string;
+  completedAt: string | null;
+  toolCalls: AgentToolCall[];
+}
+
+export type AgentStreamEvent =
+  | {
+      type: "run_started";
+      runId: string;
+      triggerMode: AgentRunTriggerMode;
+      instruction: string;
+      adapterMode: "LIVE" | "STUB";
+    }
+  | {
+      type: "plan";
+      runId: string;
+      steps: string[];
+    }
+  | {
+      type: "tool_call_start";
+      runId: string;
+      stepIndex: number;
+      toolName: string;
+      toolCategory: AgentToolCategory;
+      args: Record<string, unknown>;
+    }
+  | {
+      type: "tool_call_result";
+      runId: string;
+      toolCall: AgentToolCall;
+    }
+  | {
+      type: "approval_pause";
+      runId: string;
+      pendingApprovalIds: string[];
+      message: string;
+    }
+  | {
+      type: "run_completed";
+      run: AgentRun;
+    }
+  | {
+      type: "run_error";
+      runId: string;
+      error: string;
+    };

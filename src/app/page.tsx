@@ -109,18 +109,26 @@ export default function DashboardPage() {
           </p>
         </Link>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <Link
+          href="/rekonsiliasi-anomali"
+          className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-amber-300"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Anomali Terbuka</span>
             <AlertTriangle className="h-4 w-4 text-amber-600" />
           </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-            0
+          <p
+            className="tabular-nums mt-2 text-2xl font-bold text-slate-900"
+            data-testid="dashboard-open-anomalies"
+          >
+            {context.openAnomalyCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Belum ada risiko terdeteksi
+            {context.openAnomalyCount > 0
+              ? "Perlu tinjauan & tindak lanjut akuntan"
+              : "Belum ada risiko terdeteksi"}
           </p>
-        </div>
+        </Link>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
@@ -130,7 +138,10 @@ export default function DashboardPage() {
           <p className="mt-2 text-lg font-bold text-slate-900">
             {activePeriod?.label ?? "-"}
           </p>
-          <p className="mt-1 text-xs font-medium text-emerald-700">
+          <p
+            className="mt-1 text-xs font-medium text-emerald-700"
+            data-testid="dashboard-period-status"
+          >
             Status: {activePeriod?.status === "TERBUKA" ? "Terbuka" : "Tutup Buku"}
           </p>
         </div>
