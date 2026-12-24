@@ -166,6 +166,13 @@ test.describe("Dual-Mode Auth & Isolated Sesi Sandbox E2E", () => {
       { timeout: 15_000 },
     );
 
+    // Verify real actor attribution in Gerbang Persetujuan history tab
+    await page.getByTestId("approval-tab-history").click();
+    await expect(page.getByTestId("approval-request-card").first()).toContainText(
+      "Siti Rahmawati (Pemilik UMKM)",
+      { timeout: 15_000 },
+    );
+
     await page.getByRole("link", { name: /Laporan & Pajak/ }).click();
     await expect(page.getByTestId("audit-log-section")).toBeVisible({
       timeout: 20_000,
