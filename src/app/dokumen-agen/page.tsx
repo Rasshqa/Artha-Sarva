@@ -519,7 +519,7 @@ export default function DokumenAgenPage() {
                             </thead>
                             <tbody className="divide-y divide-slate-100">
                               {ex.lineItems.map((item, idx) => (
-                                <tr key={idx}>
+                                <tr key={`${item.name}-${item.amount}-${idx}`}>
                                   <td className="px-3 py-2 text-slate-800">
                                     {item.name}
                                   </td>

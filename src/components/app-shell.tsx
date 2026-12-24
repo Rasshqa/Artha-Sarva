@@ -221,7 +221,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
+          <button
+            type="button"
+            aria-label="Tutup menu navigasi"
             className="fixed inset-0 bg-slate-900/60"
             onClick={() => setMobileMenuOpen(false)}
           />

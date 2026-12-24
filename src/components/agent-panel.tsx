@@ -110,7 +110,7 @@ export function AgentPanel({
     setLiveInstruction("");
     setErrorMsg(null);
     void fetchRuns();
-  }, [entityId, fetchRuns]);
+  }, [fetchRuns]);
 
   const executeAgent = async (
     triggerMode: AgentRunTriggerMode,
@@ -429,8 +429,8 @@ export function AgentPanel({
                 Dekomposisi Tugas
               </p>
               <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs text-slate-700">
-                {displayPlan.map((step, idx) => (
-                  <li key={idx}>{step}</li>
+                {displayPlan.map((step) => (
+                  <li key={step}>{step}</li>
                 ))}
               </ol>
             </div>

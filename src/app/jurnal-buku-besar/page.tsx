@@ -485,10 +485,14 @@ export default function JurnalBukuBesarPage() {
             dimasukkan.
           </p>
           <div>
-            <label className="block text-xs font-medium text-amber-950">
+            <label
+              htmlFor="close-period-rationale"
+              className="block text-xs font-medium text-amber-950"
+            >
               Alasan / Catatan Tutup Buku (wajib)
             </label>
             <input
+              id="close-period-rationale"
               type="text"
               required
               minLength={5}
@@ -539,10 +543,14 @@ export default function JurnalBukuBesarPage() {
 
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="draft-entry-date"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Tanggal Jurnal
               </label>
               <input
+                id="draft-entry-date"
                 type="date"
                 required
                 value={entryDate}
@@ -553,10 +561,14 @@ export default function JurnalBukuBesarPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="draft-description"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Deskripsi Transaksi
               </label>
               <input
+                id="draft-description"
                 type="text"
                 required
                 minLength={3}
@@ -569,10 +581,14 @@ export default function JurnalBukuBesarPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="draft-rationale"
+              className="block text-xs font-medium text-slate-700"
+            >
               Catatan / Dasar Pencatatan
             </label>
             <input
+              id="draft-rationale"
               type="text"
               value={rationale}
               onChange={(e) => setRationale(e.target.value)}
@@ -619,7 +635,7 @@ export default function JurnalBukuBesarPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {lines.map((row, idx) => (
-                    <tr key={idx}>
+                    <tr key={`draft-line-${row.accountId}-${idx}`}>
                       <td className="px-3 py-2">
                         <select
                           value={row.accountId}
@@ -800,10 +816,14 @@ export default function JurnalBukuBesarPage() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="corr-date"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Tanggal Koreksi
               </label>
               <input
+                id="corr-date"
                 type="date"
                 required
                 value={corrDate}
@@ -814,10 +834,14 @@ export default function JurnalBukuBesarPage() {
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700">
+              <label
+                htmlFor="corr-description"
+                className="block text-xs font-medium text-slate-700"
+              >
                 Deskripsi Jurnal Koreksi
               </label>
               <input
+                id="corr-description"
                 type="text"
                 required
                 minLength={3}
@@ -829,10 +853,14 @@ export default function JurnalBukuBesarPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700">
+            <label
+              htmlFor="corr-rationale"
+              className="block text-xs font-medium text-slate-700"
+            >
               Alasan Koreksi (wajib dicatat di Jejak Audit)
             </label>
             <input
+              id="corr-rationale"
               type="text"
               required
               minLength={5}
@@ -855,7 +883,7 @@ export default function JurnalBukuBesarPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {corrLines.map((row, idx) => (
-                  <tr key={idx}>
+                  <tr key={`corr-line-${row.accountId}-${idx}`}>
                     <td className="px-3 py-2">
                       <select
                         value={row.accountId}

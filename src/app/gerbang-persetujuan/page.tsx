@@ -333,8 +333,8 @@ export default function GerbangPersetujuanPage() {
                     </p>
                     <ul className="mt-1.5 space-y-1 text-slate-700">
                       {req.evidenceSummary.length > 0 ? (
-                        req.evidenceSummary.map((ev, i) => (
-                          <li key={i}>
+                        req.evidenceSummary.map((ev) => (
+                          <li key={`${ev.label}-${ev.detail}`}>
                             <strong>{ev.label}:</strong> {ev.detail}
                           </li>
                         ))
@@ -418,10 +418,14 @@ export default function GerbangPersetujuanPage() {
                     </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="block font-medium text-slate-700">
+                        <label
+                          htmlFor={`edit-desc-${req.id}`}
+                          className="block font-medium text-slate-700"
+                        >
                           Deskripsi Jurnal
                         </label>
                         <input
+                          id={`edit-desc-${req.id}`}
                           type="text"
                           value={editDescription}
                           onChange={(e) => setEditDescription(e.target.value)}
@@ -429,10 +433,14 @@ export default function GerbangPersetujuanPage() {
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-700">
+                        <label
+                          htmlFor={`edit-reason-${req.id}`}
+                          className="block font-medium text-slate-700"
+                        >
                           Catatan Penyesuaian (Jejak Audit)
                         </label>
                         <input
+                          id={`edit-reason-${req.id}`}
                           type="text"
                           value={editReason}
                           onChange={(e) => setEditReason(e.target.value)}
@@ -454,7 +462,7 @@ export default function GerbangPersetujuanPage() {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                           {editLines.map((line, idx) => (
-                            <tr key={idx}>
+                            <tr key={`${line.accountId}-${idx}`}>
                               <td className="px-3 py-1.5">
                                 <select
                                   value={line.accountId}
@@ -577,10 +585,14 @@ export default function GerbangPersetujuanPage() {
                 {/* Inline Reject Form */}
                 {rejectingId === req.id && (
                   <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50/70 p-4 text-xs">
-                    <label className="block font-semibold text-rose-950">
+                    <label
+                      htmlFor={`reject-reason-${req.id}`}
+                      className="block font-semibold text-rose-950"
+                    >
                       Alasan Penolakan (wajib dicatat di Jejak Audit)
                     </label>
                     <input
+                      id={`reject-reason-${req.id}`}
                       type="text"
                       value={rejectReason}
                       onChange={(e) => setRejectReason(e.target.value)}
