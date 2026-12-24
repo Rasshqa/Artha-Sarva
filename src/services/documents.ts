@@ -589,7 +589,10 @@ export async function draftJournalFromDocument(
   return { journal, approval };
 }
 
-export async function loadSyntheticSampleKit(entityId: string): Promise<{
+export async function loadSyntheticSampleKit(
+  entityId: string,
+  options?: { actorLabel?: string },
+): Promise<{
   documents: SourceDocument[];
   bankStatementDocument: SourceDocument;
   importedMutationCount: number;
@@ -604,6 +607,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
   const ctx = await getEntityContext(entityId);
   if (!ctx) throw new LedgerError("Entitas tidak ditemukan", 404);
 
+  const actorLabel = options?.actorLabel?.trim() || "Synthetic Sample Kit";
   const kit = buildSyntheticSampleKit(ctx.entity.taxStatus);
   const documents: SourceDocument[] = [];
 
@@ -613,7 +617,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
       mimeType: spec.mimeType,
       buffer: spec.buffer,
       documentType: spec.documentType,
-      createdBy: "Synthetic Sample Kit",
+      createdBy: actorLabel,
       isSyntheticSample: true,
       extractedHint: spec.extractedHint,
     });
@@ -630,7 +634,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
     fileName: kit.bankStatementCsv.fileName,
     mimeType: kit.bankStatementCsv.mimeType,
     buffer: kit.bankStatementCsv.buffer,
-    createdBy: "Synthetic Sample Kit",
+    createdBy: actorLabel,
     isSyntheticSample: true,
   });
 

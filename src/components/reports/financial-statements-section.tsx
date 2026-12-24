@@ -42,9 +42,11 @@ function StatementLineList({
 export function FinancialStatementsSection({
   statements,
   loading,
+  onInspectBalanced,
 }: {
   statements: FinancialStatements | null;
   loading: boolean;
+  onInspectBalanced?: () => void;
 }) {
   return (
     <section aria-labelledby="sak-emkm-title" className="flex flex-col gap-3">
@@ -176,28 +178,46 @@ export function FinancialStatementsSection({
                   />
                   <span>Laporan Posisi Keuangan (Neraca)</span>
                 </h3>
-                {statements && (
-                  <StatusBadge
-                    testId="neraca-balance-badge"
-                    variant={
-                      statements.balanceSheet.isBalanced ? "success" : "error"
-                    }
-                    icon={
-                      statements.balanceSheet.isBalanced ? (
-                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle
-                          className="h-3.5 w-3.5"
-                          aria-hidden="true"
-                        />
-                      )
-                    }
-                  >
-                    {statements.balanceSheet.isBalanced
-                      ? "Neraca Seimbang"
-                      : `Selisih ${formatIdr(statements.balanceSheet.difference)}`}
-                  </StatusBadge>
-                )}
+                {statements &&
+                  (statements.balanceSheet.isBalanced && onInspectBalanced ? (
+                    <button
+                      type="button"
+                      onClick={onInspectBalanced}
+                      aria-label="Tampilkan analisis Neraca Seimbang bersama Arva"
+                      className="rounded-full focus-visible:outline-2 focus-visible:outline-[#0B57D0]"
+                    >
+                      <StatusBadge
+                        testId="neraca-balance-badge"
+                        variant="success"
+                        icon={
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        }
+                      >
+                        Neraca Seimbang
+                      </StatusBadge>
+                    </button>
+                  ) : (
+                    <StatusBadge
+                      testId="neraca-balance-badge"
+                      variant={
+                        statements.balanceSheet.isBalanced ? "success" : "error"
+                      }
+                      icon={
+                        statements.balanceSheet.isBalanced ? (
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <AlertTriangle
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                        )
+                      }
+                    >
+                      {statements.balanceSheet.isBalanced
+                        ? "Neraca Seimbang"
+                        : `Selisih ${formatIdr(statements.balanceSheet.difference)}`}
+                    </StatusBadge>
+                  ))}
               </div>
               <p className="mt-1 text-[12px] leading-4 text-[#5F6368]">
                 Posisi kumulatif per{" "}

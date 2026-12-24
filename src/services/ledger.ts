@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
+import { toIsoDate } from "@/lib/format";
 import { writeAuditLog } from "@/services/audit";
 import type {
   AccountCategory,
@@ -202,16 +203,6 @@ interface ApprovalRow {
   decision_reason: string | null;
   decided_at: Date | string | null;
   created_at: Date | string;
-}
-
-function toIsoDate(value: Date | string): string {
-  if (value instanceof Date) {
-    const year = value.getFullYear();
-    const month = String(value.getMonth() + 1).padStart(2, "0");
-    const day = String(value.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }
-  return String(value).slice(0, 10);
 }
 
 function toIsoTimestamp(value: Date | string | null): string | null {

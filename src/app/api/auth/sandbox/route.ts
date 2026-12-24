@@ -10,12 +10,15 @@ import {
 } from "@/lib/auth/sandbox-cookie";
 import { attachSandboxCookie, clearAuthCookie } from "@/lib/auth/session";
 import { logAuthEvent } from "@/lib/logger";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { listEntities } from "@/services/entities";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   try {
+    const rateLimited = enforceRateLimit(request, "sandbox");
+    if (rateLimited) return rateLimited;
     const cookieMap = parseCookieHeader(request.headers.get("cookie"));
     const authToken = cookieMap.get(AUTH_COOKIE_NAME);
     if (authToken) {

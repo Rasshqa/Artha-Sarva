@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "@/db/migrate";
 import { closePool, query } from "@/db/pool";
-import { DEMO_ENTITY_IDS, resetDemoData } from "@/db/seed";
+import {
+  DEFAULT_DEMO_OWNER_SCOPE,
+  DEMO_ENTITY_IDS,
+  resetDemoData,
+} from "@/db/seed";
 import { listAuditLogs } from "@/services/audit";
 import {
   listSourceDocuments,
@@ -369,10 +373,18 @@ describe("Agen Pembukuan Unified Orchestrator & Code-Enforced HITL", () => {
     });
 
     const beforeRuns = await query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM agent_runs`,
+      `SELECT COUNT(*)::text AS count
+       FROM agent_runs ar
+       JOIN entities e ON e.id = ar.entity_id
+       WHERE e.owner_scope = $1`,
+      [DEFAULT_DEMO_OWNER_SCOPE],
     );
     const beforeCalls = await query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM agent_tool_calls`,
+      `SELECT COUNT(*)::text AS count
+       FROM agent_tool_calls atc
+       JOIN entities e ON e.id = atc.entity_id
+       WHERE e.owner_scope = $1`,
+      [DEFAULT_DEMO_OWNER_SCOPE],
     );
     expect(Number(beforeRuns.rows[0].count)).toBeGreaterThan(0);
     expect(Number(beforeCalls.rows[0].count)).toBeGreaterThan(0);
@@ -380,10 +392,18 @@ describe("Agen Pembukuan Unified Orchestrator & Code-Enforced HITL", () => {
     await resetDemoData();
 
     const afterRuns = await query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM agent_runs`,
+      `SELECT COUNT(*)::text AS count
+       FROM agent_runs ar
+       JOIN entities e ON e.id = ar.entity_id
+       WHERE e.owner_scope = $1`,
+      [DEFAULT_DEMO_OWNER_SCOPE],
     );
     const afterCalls = await query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM agent_tool_calls`,
+      `SELECT COUNT(*)::text AS count
+       FROM agent_tool_calls atc
+       JOIN entities e ON e.id = atc.entity_id
+       WHERE e.owner_scope = $1`,
+      [DEFAULT_DEMO_OWNER_SCOPE],
     );
     expect(Number(afterRuns.rows[0].count)).toBe(0);
     expect(Number(afterCalls.rows[0].count)).toBe(0);
@@ -740,5 +760,45 @@ describe("Agen Pembukuan Unified Orchestrator & Code-Enforced HITL", () => {
     expect(afterDocs.length).toBe(1);
     expect(afterDocs[0].id).toBe(uploaded.id);
     expect(afterDocs[0].status).toBe("PARSED");
+  });
+
+  it("passes unwrapped instruction to dynamic planning and triggers fallback on empty steps", async () => {
+    const entityId = DEMO_ENTITY_IDS.NON_PKP;
+    let capturedPlanPrompt = "";
+
+    const emptyPlanAdapter: GeminiAdapter = {
+      isStub: false,
+      modelId: "gemini-2.5-flash",
+      async generateText() {
+        return "ok";
+      },
+      async generateStructured(params) {
+        capturedPlanPrompt = params.prompt;
+        return params.fallback;
+      },
+      async runAgentLoop() {
+        throw new Error("should not reach runAgentLoop when plan is empty");
+      },
+    };
+
+    setGeminiAdapter(emptyPlanAdapter);
+    try {
+      const events: AgentStreamEvent[] = [];
+      const run = await runAgentOrchestrator(entityId, {
+        triggerMode: "COMMAND_BAR",
+        instruction: "Cek pajak PPh Final 0,5% PP 55/2022.",
+        maxRetries: 0,
+        retryBaseDelayMs: 1,
+        onEvent: (e) => events.push(e),
+      });
+
+      expect((capturedPlanPrompt.match(/<user_instruction>/g) ?? []).length).toBe(1);
+      expect(run.fallbackUsed).toBe(true);
+      expect(run.adapterMode).toBe("STUB");
+      expect(run.planSteps.length).toBeGreaterThan(0);
+      expect(events.some((e) => e.type === "fallback_activated")).toBe(true);
+    } finally {
+      setGeminiAdapter(null);
+    }
   });
 });

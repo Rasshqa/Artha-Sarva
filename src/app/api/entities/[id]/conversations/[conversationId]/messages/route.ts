@@ -2,14 +2,16 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { assertValidUploadSignature } from "@/lib/upload-validation";
+import {
+  assertValidUploadSignature,
+  parseDocumentType,
+} from "@/lib/upload-validation";
 import {
   type UploadedChatFile,
   sendConversationMessage,
   sendConversationMessageSchema,
 } from "@/services/conversations";
 import { LedgerError } from "@/services/ledger";
-import type { SourceDocumentType } from "@/types/domain";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,26 +19,6 @@ export const maxDuration = 60;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_UPLOAD_FILES = 5;
-const ALLOWED_DOCUMENT_TYPES = new Set<SourceDocumentType>([
-  "RECEIPT",
-  "INVOICE",
-  "TRANSFER_PROOF",
-  "BANK_STATEMENT",
-  "OTHER",
-]);
-
-function parseDocumentType(raw: unknown): SourceDocumentType | undefined {
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  if (typeof raw !== "string") {
-    throw new LedgerError("Tipe Dokumen Sumber tidak valid", 400);
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (!ALLOWED_DOCUMENT_TYPES.has(trimmed as SourceDocumentType)) {
-    throw new LedgerError(`Tipe Dokumen Sumber tidak valid: ${trimmed}`, 400);
-  }
-  return trimmed as SourceDocumentType;
-}
 
 export async function POST(
   request: Request,
@@ -75,7 +57,15 @@ export async function POST(
 
       const rawDocIds = formData.get("attachmentDocumentIds");
       if (typeof rawDocIds === "string" && rawDocIds.trim()) {
-        const parsedIds = JSON.parse(rawDocIds) as unknown;
+        let parsedIds: unknown;
+        try {
+          parsedIds = JSON.parse(rawDocIds) as unknown;
+        } catch {
+          throw new LedgerError(
+            "Format attachmentDocumentIds tidak valid (harus berupa JSON array)",
+            400,
+          );
+        }
         if (Array.isArray(parsedIds)) {
           attachmentDocumentIds = parsedIds.filter(
             (v): v is string => typeof v === "string",

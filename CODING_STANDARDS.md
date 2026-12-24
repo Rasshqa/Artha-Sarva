@@ -16,7 +16,7 @@ Read during code review (not implementation). Mechanical checks (types, lint, te
 ## 3. ADR-0001 HITL Gate Integrity
 
 - Verify all 4 HITL-gated tools (`request_post_journals`, `request_correction_journal`, `request_close_period`, `request_finalize_tax_summary`) only create `PENDING` `approval_requests` rows and never directly mutate `POSTED` **Buku Besar**, `TUTUP_BUKU` **Periode Akuntansi**, or `FINALIZED` **Ringkasan Pajak**.
-- Keep database immutability triggers (`002_ledger_approvals_audit.sql`) intact; only `resetDemoData()` uses `SET LOCAL app.allow_demo_reset = 'true'`.
+- Keep database immutability triggers (`002_ledger_approvals_audit.sql`) intact; only `resetDemoData()`, `resetSandboxData()`, and `purgeExpiredSandboxes()` use `SET LOCAL app.allow_demo_reset = 'true'`.
 
 ## 4. Untrusted Input & Export Boundaries
 

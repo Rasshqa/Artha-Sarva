@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { assertValidUploadSignature } from "@/lib/upload-validation";
+import {
+  assertValidUploadSignature,
+  parseDocumentType,
+} from "@/lib/upload-validation";
 import {
   listSourceDocuments,
   uploadAndExtractSourceDocument,
@@ -12,26 +15,6 @@ import type { SourceDocumentType } from "@/types/domain";
 export const dynamic = "force-dynamic";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
-const ALLOWED_DOCUMENT_TYPES = new Set<SourceDocumentType>([
-  "RECEIPT",
-  "INVOICE",
-  "TRANSFER_PROOF",
-  "BANK_STATEMENT",
-  "OTHER",
-]);
-
-function parseDocumentType(raw: unknown): SourceDocumentType | undefined {
-  if (raw === undefined || raw === null || raw === "") return undefined;
-  if (typeof raw !== "string") {
-    throw new Error("Tipe Dokumen Sumber tidak valid");
-  }
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  if (!ALLOWED_DOCUMENT_TYPES.has(trimmed as SourceDocumentType)) {
-    throw new Error(`Tipe Dokumen Sumber tidak valid: ${trimmed}`);
-  }
-  return trimmed as SourceDocumentType;
-}
 
 export async function GET(
   request: Request,
@@ -81,15 +64,7 @@ export async function POST(
       fileName = file.name;
       mimeType = file.type || "application/octet-stream";
       buffer = Buffer.from(await file.arrayBuffer());
-      const rawType = formData.get("documentType");
-      try {
-        documentType = parseDocumentType(rawType);
-      } catch (err) {
-        return NextResponse.json(
-          { error: err instanceof Error ? err.message : "Tipe Dokumen Sumber tidak valid" },
-          { status: 400 },
-        );
-      }
+      documentType = parseDocumentType(formData.get("documentType"));
     } else {
       const body = (await request.json()) as {
         fileName?: string;
@@ -109,14 +84,7 @@ export async function POST(
           { status: 413 },
         );
       }
-      try {
-        documentType = parseDocumentType(body.documentType);
-      } catch (err) {
-        return NextResponse.json(
-          { error: err instanceof Error ? err.message : "Tipe Dokumen Sumber tidak valid" },
-          { status: 400 },
-        );
-      }
+      documentType = parseDocumentType(body.documentType);
     }
 
     assertValidUploadSignature({ fileName, mimeType, buffer });

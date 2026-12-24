@@ -8,6 +8,7 @@ import {
   seedEntityDefaults,
   touchOwnerScopeActivity,
 } from "@/db/seed";
+import { toIsoDate } from "@/lib/format";
 import { writeAuditLog } from "@/services/audit";
 import { LedgerError } from "@/services/ledger";
 import type {
@@ -121,18 +122,6 @@ export const createPeriodSchema = z
   });
 
 export type CreatePeriodInput = z.input<typeof createPeriodSchema>;
-
-function toIsoDate(value: Date | string): string {
-  if (value instanceof Date) {
-    // node-postgres parses SQL DATE columns as local-midnight Date instances;
-    // reading local calendar parts prevents UTC-offset day shifting (e.g. WIB).
-    const year = value.getFullYear();
-    const month = String(value.getMonth() + 1).padStart(2, "0");
-    const day = String(value.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }
-  return String(value).slice(0, 10);
-}
 
 function mapEntity(row: EntityRow): Entity {
   return {
@@ -315,7 +304,9 @@ export async function createEntity(
 
   if (options?.seedSampleData ?? parsed.seedSampleData) {
     const { loadSyntheticSampleKit } = await import("./documents");
-    await loadSyntheticSampleKit(entityId);
+    await loadSyntheticSampleKit(entityId, {
+      actorLabel: options?.actorLabel,
+    });
   }
 
   const context = await getEntityContext(entityId, ownerScope);

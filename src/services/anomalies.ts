@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
+import { toIsoDate } from "@/lib/format";
 import { writeAuditLog } from "@/services/audit";
 import { listSourceDocuments } from "@/services/documents";
 import { getEntityContext } from "@/services/entities";
@@ -704,10 +705,7 @@ export async function proposeCorrectionForAnomaly(
       );
       const mut = mutRes.rows[0];
       if (mut) {
-        const mutDate =
-          mut.mutation_date instanceof Date
-            ? mut.mutation_date.toISOString().slice(0, 10)
-            : String(mut.mutation_date).slice(0, 10);
+        const mutDate = toIsoDate(mut.mutation_date);
         if (mutDate >= openPeriod.startDate && mutDate <= openPeriod.endDate) {
           entryDate = mutDate;
         }

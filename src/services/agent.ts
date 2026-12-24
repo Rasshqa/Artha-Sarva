@@ -1173,6 +1173,38 @@ function buildReversalLines(entry: JournalEntry) {
   }));
 }
 
+async function findExistingPendingApproval(
+  entityId: string,
+  requestType: "CORRECTION_JOURNAL" | "CLOSE_PERIOD" | "FINALIZE_TAX_SUMMARY",
+  target: { originalJournalId?: string; periodId?: string },
+): Promise<string | null> {
+  if (requestType === "CORRECTION_JOURNAL" && target.originalJournalId) {
+    const res = await query<{ id: string }>(
+      `SELECT a.id
+       FROM approval_requests a
+       JOIN journal_entries j ON j.id = a.target_journal_entry_id
+       WHERE a.entity_id = $1
+         AND a.request_type = 'CORRECTION_JOURNAL'
+         AND a.status = 'PENDING'
+         AND j.reverses_entry_id = $2
+       LIMIT 1`,
+      [entityId, target.originalJournalId],
+    );
+    return res.rows[0]?.id ?? null;
+  }
+  const res = await query<{ id: string }>(
+    `SELECT id
+     FROM approval_requests
+     WHERE entity_id = $1
+       AND request_type = $2
+       AND status = 'PENDING'
+       AND ($3::uuid IS NULL OR target_period_id = $3)
+     LIMIT 1`,
+    [entityId, requestType, target.periodId ?? null],
+  );
+  return res.rows[0]?.id ?? null;
+}
+
 function buildStubPlanSteps(instruction: string): string[] {
   const lower = instruction.toLowerCase();
   if (lower.includes("koreksi") || lower.includes("perbaiki")) {
@@ -1476,20 +1508,32 @@ async function runDeterministicChatTurn(params: {
     const posted = await listJournalEntries(entityId, "POSTED");
     const target = posted[0];
     if (target && openPeriod && openPeriod.status === "TERBUKA") {
-      await tools.request_correction_journal.execute(
-        {
-          originalJournalId: target.id,
-          periodId: openPeriod.id,
-          entryDate: openPeriod.endDate,
-          description: `Koreksi pembalik atas ${target.entryNumber}`,
-          rationale: instruction.slice(0, 500) || "Usulan Jurnal Koreksi dari Percakapan Agen.",
-          lines: buildReversalLines(target),
-        },
-        execOpts,
+      const existingCorrectionId = await findExistingPendingApproval(
+        entityId,
+        "CORRECTION_JOURNAL",
+        { originalJournalId: target.id },
       );
-      replySections.push(
-        `### Usulan Jurnal Koreksi\nJurnal Terposting **${target.entryNumber}** tetap tidak diubah (immutable). Usulan **Jurnal Koreksi** pembalik telah dikirim ke **Gerbang Persetujuan** berstatus \`PENDING\` untuk Anda tinjau.`,
-      );
+      if (existingCorrectionId) {
+        rec.pendingApprovalIds.add(existingCorrectionId);
+        replySections.push(
+          `### Usulan Jurnal Koreksi\nPengajuan **Jurnal Koreksi** atas **${target.entryNumber}** sudah ada di **Gerbang Persetujuan** (\`PENDING\`). Tidak ada duplikat baru yang dibuat.`,
+        );
+      } else {
+        await tools.request_correction_journal.execute(
+          {
+            originalJournalId: target.id,
+            periodId: openPeriod.id,
+            entryDate: openPeriod.endDate,
+            description: `Koreksi pembalik atas ${target.entryNumber}`,
+            rationale: instruction.slice(0, 500) || "Usulan Jurnal Koreksi dari Percakapan Agen.",
+            lines: buildReversalLines(target),
+          },
+          execOpts,
+        );
+        replySections.push(
+          `### Usulan Jurnal Koreksi\nJurnal Terposting **${target.entryNumber}** tetap tidak diubah (immutable). Usulan **Jurnal Koreksi** pembalik telah dikirim ke **Gerbang Persetujuan** berstatus \`PENDING\` untuk Anda tinjau.`,
+        );
+      }
     } else {
       replySections.push(
         "Belum ditemukan **Jurnal Terposting** pada **Periode Akuntansi** terbuka untuk dikoreksi.",
@@ -1510,17 +1554,29 @@ async function runDeterministicChatTurn(params: {
       execOpts,
     );
     if (openPeriod && openPeriod.status === "TERBUKA") {
-      await tools.request_close_period.execute(
-        {
-          periodId: openPeriod.id,
-          rationale:
-            instruction.slice(0, 500) || "Pengajuan Tutup Buku dari Percakapan Agen.",
-        },
-        execOpts,
+      const existingCloseId = await findExistingPendingApproval(
+        entityId,
+        "CLOSE_PERIOD",
+        { periodId: openPeriod.id },
       );
-      replySections.push(
-        `### Pengajuan Tutup Buku (${openPeriod.label})\nLaba Bersih: **${formatRp(statements.netIncome)}** · Total Aset: **${formatRp(statements.totalAssets)}** (${statements.isBalanced ? "Neraca Seimbang" : "Tidak Seimbang"}).\n\nPengajuan **Tutup Buku** telah masuk ke **Gerbang Persetujuan** berstatus \`PENDING\`. Periode tetap **Terbuka** sampai Anda menyetujuinya.`,
-      );
+      if (existingCloseId) {
+        rec.pendingApprovalIds.add(existingCloseId);
+        replySections.push(
+          `### Pengajuan Tutup Buku (${openPeriod.label})\nPengajuan **Tutup Buku** untuk periode ini sudah berstatus \`PENDING\` di **Gerbang Persetujuan**. Tidak ada duplikat baru yang dibuat.`,
+        );
+      } else {
+        await tools.request_close_period.execute(
+          {
+            periodId: openPeriod.id,
+            rationale:
+              instruction.slice(0, 500) || "Pengajuan Tutup Buku dari Percakapan Agen.",
+          },
+          execOpts,
+        );
+        replySections.push(
+          `### Pengajuan Tutup Buku (${openPeriod.label})\nLaba Bersih: **${formatRp(statements.netIncome)}** · Total Aset: **${formatRp(statements.totalAssets)}** (${statements.isBalanced ? "Neraca Seimbang" : "Tidak Seimbang"}).\n\nPengajuan **Tutup Buku** telah masuk ke **Gerbang Persetujuan** berstatus \`PENDING\`. Periode tetap **Terbuka** sampai Anda menyetujuinya.`,
+        );
+      }
     } else {
       replySections.push(
         "Tidak ada **Periode Akuntansi** berstatus Terbuka yang perlu ditutup.",
@@ -1543,18 +1599,30 @@ async function runDeterministicChatTurn(params: {
       },
       execOpts,
     );
-    await tools.request_finalize_tax_summary.execute(
-      {
-        periodId: selectedPeriod?.id,
-        rationale:
-          instruction.slice(0, 500) ||
-          "Pengajuan finalisasi Ringkasan Pajak dari Percakapan Agen.",
-      },
-      execOpts,
+    const existingTaxApprovalId = await findExistingPendingApproval(
+      entityId,
+      "FINALIZE_TAX_SUMMARY",
+      { periodId: selectedPeriod?.id },
     );
-    replySections.push(
-      `### Pengajuan Finalisasi Ringkasan Pajak\nPeriode **${tax.periodLabel}** · Pajak terutang: **${formatRp(tax.netTaxPayable)}** · Sitasi: ${reg.citations.map((c) => c.code).join(", ") || "-"}.\n\nPengajuan telah dikirim ke **Gerbang Persetujuan** (\`PENDING\`). Status pajak belum final sebelum disetujui.`,
-    );
+    if (existingTaxApprovalId) {
+      rec.pendingApprovalIds.add(existingTaxApprovalId);
+      replySections.push(
+        `### Pengajuan Finalisasi Ringkasan Pajak\nPengajuan finalisasi **Ringkasan Pajak** periode **${tax.periodLabel}** sudah berstatus \`PENDING\` di **Gerbang Persetujuan**. Tidak ada duplikat baru yang dibuat.`,
+      );
+    } else {
+      await tools.request_finalize_tax_summary.execute(
+        {
+          periodId: selectedPeriod?.id,
+          rationale:
+            instruction.slice(0, 500) ||
+            "Pengajuan finalisasi Ringkasan Pajak dari Percakapan Agen.",
+        },
+        execOpts,
+      );
+      replySections.push(
+        `### Pengajuan Finalisasi Ringkasan Pajak\nPeriode **${tax.periodLabel}** · Pajak terutang: **${formatRp(tax.netTaxPayable)}** · Sitasi: ${reg.citations.map((c) => c.code).join(", ") || "-"}.\n\nPengajuan telah dikirim ke **Gerbang Persetujuan** (\`PENDING\`). Status pajak belum final sebelum disetujui.`,
+      );
+    }
   } else if (
     !handledAttachmentDraft &&
     (lower.includes("ajukan") ||
@@ -1775,6 +1843,18 @@ async function runDeterministicStubWorkflow(params: {
     const posted = await listJournalEntries(entityId, "POSTED");
     const target = posted[0];
     if (target && openPeriod && openPeriod.status === "TERBUKA") {
+      const existingCorrectionId = await findExistingPendingApproval(
+        entityId,
+        "CORRECTION_JOURNAL",
+        { originalJournalId: target.id },
+      );
+      if (existingCorrectionId) {
+        rec.pendingApprovalIds.add(existingCorrectionId);
+        return {
+          planSteps,
+          summary: `Pengajuan Jurnal Koreksi atas ${target.entryNumber} sudah menunggu (PENDING) di Gerbang Persetujuan.`,
+        };
+      }
       await tools.request_correction_journal.execute(
         {
           originalJournalId: target.id,
@@ -1810,6 +1890,18 @@ async function runDeterministicStubWorkflow(params: {
       execOpts,
     );
     if (openPeriod && openPeriod.status === "TERBUKA") {
+      const existingCloseId = await findExistingPendingApproval(
+        entityId,
+        "CLOSE_PERIOD",
+        { periodId: openPeriod.id },
+      );
+      if (existingCloseId) {
+        rec.pendingApprovalIds.add(existingCloseId);
+        return {
+          planSteps,
+          summary: `Pengajuan Tutup Buku periode ${openPeriod.label} sudah menunggu (PENDING) di Gerbang Persetujuan.`,
+        };
+      }
       await tools.request_close_period.execute(
         {
           periodId: openPeriod.id,
@@ -1840,6 +1932,19 @@ async function runDeterministicStubWorkflow(params: {
       },
       execOpts,
     );
+    const existingTaxApprovalId = await findExistingPendingApproval(
+      entityId,
+      "FINALIZE_TAX_SUMMARY",
+      { periodId: openPeriod?.id },
+    );
+    if (existingTaxApprovalId) {
+      rec.pendingApprovalIds.add(existingTaxApprovalId);
+      return {
+        planSteps,
+        summary:
+          "Pengajuan finalisasi Ringkasan Pajak sudah menunggu (PENDING) di Gerbang Persetujuan.",
+      };
+    }
     await tools.request_finalize_tax_summary.execute(
       {
         periodId: openPeriod?.id,
@@ -2173,7 +2278,7 @@ export async function runAgentOrchestrator(
           ({ signal }) =>
             adapter.generateStructured({
               system: systemPrompt,
-              prompt: buildDynamicPlanPrompt(planningSnapshot, liveInstructionPrompt),
+              prompt: buildDynamicPlanPrompt(planningSnapshot, instruction),
               schema: dynamicPlanSchema,
               fallback: { steps: [] },
               abortSignal: signal,
@@ -2185,6 +2290,11 @@ export async function runAgentOrchestrator(
             deadlineAt,
           },
         );
+        if (planResult.steps.length === 0) {
+          throw new Error(
+            "Perencanaan dinamis mengembalikan langkah kosong; mengaktifkan fallback deterministik.",
+          );
+        }
         planSteps = planResult.steps;
         options.onEvent?.({ type: "plan", runId, steps: planSteps });
         await query(

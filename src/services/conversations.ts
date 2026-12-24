@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { ensureMigrated } from "@/db/migrate";
 import { query, withTransaction } from "@/db/pool";
-import { ensureDemoSeeded } from "@/db/seed";
 import { runAgentOrchestrator } from "@/services/agent";
 import {
   getSourceDocument,
@@ -236,7 +236,7 @@ export async function listConversations(
   ownerScope: string,
   limit = 30,
 ): Promise<AgentConversationSummary[]> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   await assertEntityOwnedByScope(entityId, ownerScope);
   const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 100);
   const res = await query<ConversationRow>(
@@ -269,7 +269,7 @@ export async function createConversation(
   ownerScope: string,
   input: { title?: string; createdBy: string },
 ): Promise<AgentConversationSummary> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   await assertEntityOwnedByScope(entityId, ownerScope);
   const title = input.title?.trim() || DEFAULT_CONVERSATION_TITLE;
   const res = await query<ConversationRow>(
@@ -286,7 +286,7 @@ export async function getConversation(
   ownerScope: string,
   conversationId: string,
 ): Promise<AgentConversationDetail | null> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   await assertEntityOwnedByScope(entityId, ownerScope);
   const convRow = await getConversationSummaryRow(entityId, ownerScope, conversationId);
   if (!convRow) return null;
@@ -334,7 +334,7 @@ export async function sendConversationMessage(
   conversationId: string,
   input: SendConversationMessageInput,
 ): Promise<SendConversationMessageResult> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   await assertEntityOwnedByScope(entityId, ownerScope);
 
   const convRow = await getConversationSummaryRow(entityId, ownerScope, conversationId);

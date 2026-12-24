@@ -7,6 +7,7 @@ export type RateLimitBucket =
   | "chat_message"
   | "upload"
   | "auth"
+  | "sandbox"
   | "demo_reset";
 
 export interface RateLimitRule {
@@ -20,6 +21,7 @@ const DEFAULT_RULES: Record<RateLimitBucket, RateLimitRule> = {
   chat_message: { windowMs: 60_000, sessionLimit: 40, ipLimit: 80 },
   upload: { windowMs: 60_000, sessionLimit: 40, ipLimit: 80 },
   auth: { windowMs: 60_000, ipLimit: 20 },
+  sandbox: { windowMs: 60_000, ipLimit: 30 },
   demo_reset: { windowMs: 60_000, sessionLimit: 15, ipLimit: 30 },
 };
 
@@ -62,13 +64,6 @@ export function setRateLimitOverridesForTests(
   overrides: Partial<Record<RateLimitBucket, RateLimitRule>> | null,
 ): void {
   testOverrides = overrides;
-}
-
-export interface RateLimitCheckResult {
-  allowed: boolean;
-  limit: number;
-  remaining: number;
-  retryAfterSec: number;
 }
 
 export function enforceRateLimit(

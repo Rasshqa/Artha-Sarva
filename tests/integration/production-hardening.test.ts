@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as postLoginRoute } from "@/app/api/auth/login/route";
 import { POST as postRegisterRoute } from "@/app/api/auth/register/route";
+import { POST as postSandboxRoute } from "@/app/api/auth/sandbox/route";
 import { POST as postDemoResetRoute } from "@/app/api/demo/reset/route";
 import { POST as postAgentRunRoute } from "@/app/api/entities/[id]/agent/run/route";
 import { POST as postBankMutationsRoute } from "@/app/api/entities/[id]/bank-mutations/route";
@@ -17,6 +18,7 @@ import {
   signSandboxSessionId,
 } from "@/lib/auth/sandbox-cookie";
 import { logApiError, logAuthEvent, logEvent } from "@/lib/logger";
+import { toIsoDate } from "@/lib/format";
 import {
   resetRateLimiter,
   setRateLimitOverridesForTests,
@@ -571,5 +573,148 @@ describe("GET /api/health (Postgres Integration)", () => {
     const allInfo = infoSpy.mock.calls.map((c) => JSON.parse(String(c[0])));
     expect(allInfo.some((e) => e.event === "agent.run.started")).toBe(true);
     expect(allInfo.some((e) => e.event === "agent.run.completed")).toBe(true);
+  });
+
+  it("returns 400 for malformed attachmentDocumentIds JSON and invalid documentType", async () => {
+    const sid = randomUUID();
+    const [entity] = await listEntities(`demo:${sid}`);
+    const cookie = await sandboxCookieHeader(sid);
+    const conv = await createConversation(entity.id, `demo:${sid}`, {
+      createdBy: "Penguji",
+    });
+
+    const form = new FormData();
+    form.set("content", "Cek lampiran");
+    form.set("attachmentDocumentIds", "{bukan-json");
+    form.set("stream", "false");
+
+    const badJsonRes = await postConversationMessagesRoute(
+      new Request(
+        `http://localhost/api/entities/${entity.id}/conversations/${conv.id}/messages`,
+        {
+          method: "POST",
+          headers: { cookie, "x-forwarded-for": "10.0.2.1" },
+          body: form,
+        },
+      ),
+      { params: Promise.resolve({ id: entity.id, conversationId: conv.id }) },
+    );
+    expect(badJsonRes.status).toBe(400);
+
+    const badDocTypeForm = new FormData();
+    badDocTypeForm.set(
+      "file",
+      new File([VALID_PNG], "nota.png", { type: "image/png" }),
+    );
+    badDocTypeForm.set("documentType", "FAKTUR_PALSU");
+
+    const badDocTypeRes = await postDocumentsRoute(
+      new Request(`http://localhost/api/entities/${entity.id}/documents`, {
+        method: "POST",
+        headers: { cookie, "x-forwarded-for": "10.0.2.2" },
+        body: badDocTypeForm,
+      }),
+      { params: Promise.resolve({ id: entity.id }) },
+    );
+    expect(badDocTypeRes.status).toBe(400);
+  });
+
+  it("accepts valid GIF87a/GIF89a uploads and rejects spoofed GIF magic bytes", async () => {
+    const sid = randomUUID();
+    const [entity] = await listEntities(`demo:${sid}`);
+    const cookie = await sandboxCookieHeader(sid);
+    const validGif87 = Buffer.concat([
+      Buffer.from("GIF87a", "ascii"),
+      Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x3b]),
+    ]);
+    const validGif89 = Buffer.concat([
+      Buffer.from("GIF89a", "ascii"),
+      Buffer.from([0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x3b]),
+    ]);
+
+    for (const [name, buf] of [
+      ["ok87.gif", validGif87],
+      ["ok89.gif", validGif89],
+    ] as const) {
+      const form = new FormData();
+      form.set("file", new File([buf], name, { type: "image/gif" }));
+      form.set("documentType", "RECEIPT");
+      const okRes = await postDocumentsRoute(
+        new Request(`http://localhost/api/entities/${entity.id}/documents`, {
+          method: "POST",
+          headers: { cookie, "x-forwarded-for": "10.0.2.3" },
+          body: form,
+        }),
+        { params: Promise.resolve({ id: entity.id }) },
+      );
+      expect(okRes.status).toBe(201);
+    }
+
+    const fakeForm = new FormData();
+    fakeForm.set(
+      "file",
+      new File([Buffer.from("not-a-gif")], "fake.gif", { type: "image/gif" }),
+    );
+    const badRes = await postDocumentsRoute(
+      new Request(`http://localhost/api/entities/${entity.id}/documents`, {
+        method: "POST",
+        headers: { cookie, "x-forwarded-for": "10.0.2.4" },
+        body: fakeForm,
+      }),
+      { params: Promise.resolve({ id: entity.id }) },
+    );
+    expect(badRes.status).toBe(400);
+  });
+
+  it("throws when signing sandbox cookies in production without SESSION_SECRET or SUPABASE_SERVICE_ROLE_KEY", async () => {
+    const prevSessionSecret = process.env.SESSION_SECRET;
+    const prevServiceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    try {
+      vi.stubEnv("NODE_ENV", "production");
+      delete process.env.SESSION_SECRET;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      await expect(signSandboxSessionId(randomUUID())).rejects.toThrow(
+        /SESSION_SECRET/,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      if (prevSessionSecret !== undefined) process.env.SESSION_SECRET = prevSessionSecret;
+      if (prevServiceRole !== undefined) {
+        process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceRole;
+      }
+    }
+  });
+
+  it("rate-limits POST /api/auth/sandbox per IP", async () => {
+    resetRateLimiter();
+    setRateLimitOverridesForTests({
+      sandbox: { windowMs: 60_000, ipLimit: 1 },
+    });
+    try {
+      const first = await postSandboxRoute(
+        new Request("http://localhost/api/auth/sandbox", {
+          method: "POST",
+          headers: { "x-forwarded-for": "10.0.2.9" },
+        }),
+      );
+      expect(first.status).toBe(200);
+
+      const second = await postSandboxRoute(
+        new Request("http://localhost/api/auth/sandbox", {
+          method: "POST",
+          headers: { "x-forwarded-for": "10.0.2.9" },
+        }),
+      );
+      expect(second.status).toBe(429);
+    } finally {
+      setRateLimitOverridesForTests(null);
+      resetRateLimiter();
+    }
+  });
+
+  it("formats local-midnight Date instances without UTC day shift in toIsoDate", () => {
+    const localMidnight = new Date(2026, 11, 15, 0, 0, 0, 0);
+    expect(toIsoDate(localMidnight)).toBe("2026-12-15");
+    expect(toIsoDate("2026-12-15T23:59:59Z")).toBe("2026-12-15");
   });
 });

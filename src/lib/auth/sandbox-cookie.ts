@@ -8,11 +8,16 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function getSigningSecret(): string {
-  return (
+  const configured =
     process.env.SESSION_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    "artha-sarva-dev-sandbox-secret-change-in-prod"
-  );
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET atau SUPABASE_SERVICE_ROLE_KEY wajib dikonfigurasi di lingkungan produksi.",
+    );
+  }
+  return "artha-sarva-dev-sandbox-secret-change-in-prod";
 }
 
 function bytesToHex(bytes: Uint8Array): string {

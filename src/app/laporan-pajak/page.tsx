@@ -120,6 +120,7 @@ export default function LaporanPajakPage() {
   }, [fetchAll]);
 
   const setArvaAmbient = arva?.setAmbientOverride;
+  const triggerArvaReaction = arva?.triggerReaction;
   const isBalanceSheetBalanced = statements?.balanceSheet.isBalanced;
 
   useEffect(() => {
@@ -129,6 +130,18 @@ export default function LaporanPajakPage() {
       setArvaAmbient(null);
     };
   }, [setArvaAmbient, isBalanceSheetBalanced]);
+
+  const handleInspectBalanced = useCallback(() => {
+    if (!triggerArvaReaction || !isBalanceSheetBalanced) return;
+    triggerArvaReaction("presenting", {
+      durationMs: 4000,
+      bubble: {
+        title: "Menampilkan Analisis",
+        message:
+          "Neraca seimbang (Aset = Liabilitas + Ekuitas). Ringkasan Laporan Keuangan siap ditinjau.",
+      },
+    });
+  }, [triggerArvaReaction, isBalanceSheetBalanced]);
 
   const handleRequestFinalizeTax = async () => {
     if (!activeEntityId || !taxSummary) return;
@@ -280,7 +293,12 @@ export default function LaporanPajakPage() {
               type="button"
               role="tab"
               aria-selected={isActive}
-              onClick={() => setActiveMobileTab(tab.id)}
+              onClick={() => {
+                setActiveMobileTab(tab.id);
+                if (tab.id === "keuangan") {
+                  handleInspectBalanced();
+                }
+              }}
               className={`relative min-h-[48px] shrink-0 whitespace-nowrap px-1 text-[13px] transition-colors duration-150 ease-out ${
                 isActive
                   ? "font-semibold text-[#0B57D0]"
@@ -305,7 +323,11 @@ export default function LaporanPajakPage() {
       <div
         className={activeMobileTab === "keuangan" ? "block" : "hidden lg:block"}
       >
-        <FinancialStatementsSection statements={statements} loading={loading} />
+        <FinancialStatementsSection
+          statements={statements}
+          loading={loading}
+          onInspectBalanced={handleInspectBalanced}
+        />
       </div>
 
       <div

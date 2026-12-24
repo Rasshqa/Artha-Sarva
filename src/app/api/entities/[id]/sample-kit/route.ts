@@ -15,7 +15,9 @@ export async function POST(
     const session = await requireEntityAccess(request, id);
     const rateLimited = enforceRateLimit(request, "upload", session.ownerScope);
     if (rateLimited) return rateLimited;
-    const result = await loadSyntheticSampleKit(id);
+    const result = await loadSyntheticSampleKit(id, {
+      actorLabel: session.actorLabel,
+    });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     return handleApiError(error, "Gagal memuat Synthetic Sample Kit");
