@@ -43,10 +43,10 @@ export function ChartOfAccountsSection({
     <section
       data-testid="coa-table"
       aria-labelledby="daftar-akun-heading"
-      className={`flex flex-col gap-3 ${className}`.trim()}
+      className={`flex min-w-0 flex-col gap-3 ${className}`.trim()}
     >
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-2">
           <BookOpen
             className="h-4 w-4 shrink-0 text-[#0B57D0]"
             aria-hidden="true"
@@ -61,7 +61,7 @@ export function ChartOfAccountsSection({
 
         <fieldset
           aria-label="Filter kategori akun"
-          className="flex max-w-full items-center gap-1.5 overflow-x-auto border-0 p-0 pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0"
+          className="m-0 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto border-0 p-0 pb-1 [min-inline-size:0] lg:w-auto lg:flex-wrap lg:overflow-visible lg:pb-0"
         >
           {CATEGORY_TABS.map((tab) => {
             const isSelected = selectedCategory === tab.key;

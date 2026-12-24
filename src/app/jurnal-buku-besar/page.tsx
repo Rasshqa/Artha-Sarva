@@ -462,7 +462,7 @@ export default function JurnalBukuBesarPage() {
       <div
         role="tablist"
         aria-label="Bagian Jurnal dan Akun"
-        className="flex max-w-full items-center gap-2 overflow-x-auto pb-0.5 lg:hidden"
+        className="flex w-full min-w-0 items-center gap-2 overflow-x-auto pb-0.5 lg:hidden"
       >
         <button
           type="button"

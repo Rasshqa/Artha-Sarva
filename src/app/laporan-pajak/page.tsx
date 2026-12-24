@@ -253,7 +253,7 @@ export default function LaporanPajakPage() {
       <div
         role="tablist"
         aria-label="Bagian laporan"
-        className="flex items-center gap-5 overflow-x-auto border-b border-[#DADCE0] lg:hidden"
+        className="flex w-full min-w-0 items-center gap-5 overflow-x-auto border-b border-[#DADCE0] lg:hidden"
       >
         {MOBILE_TABS.map((tab) => {
           const isActive = activeMobileTab === tab.id;
