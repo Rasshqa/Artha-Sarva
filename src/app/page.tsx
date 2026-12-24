@@ -10,6 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { formatIdr } from "@/lib/format";
 import type { AccountCategory } from "@/types/domain";
 
 const CATEGORY_LABELS: Record<AccountCategory, string> = {
@@ -82,26 +83,31 @@ export default function DashboardPage() {
             <span>Akun Kas &amp; Bank</span>
             <Wallet className="h-4 w-4 text-emerald-700" />
           </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-            Rp 0
+          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900" data-testid="dashboard-cash-balance">
+            {formatIdr(context.cashBalance)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
             {cashAccounts.length} akun aktif ({cashAccounts.map((a) => a.code).join(", ")})
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <Link
+          href="/gerbang-persetujuan"
+          className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-emerald-300"
+        >
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">
             <span>Gerbang Persetujuan</span>
             <ShieldCheck className="h-4 w-4 text-sky-700" />
           </div>
-          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900">
-            0
+          <p className="tabular-nums mt-2 text-2xl font-bold text-slate-900" data-testid="dashboard-pending-approvals">
+            {context.pendingApprovalCount}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Menunggu tinjauan akuntan
+            {context.pendingApprovalCount > 0
+              ? "Menunggu persetujuan akuntan"
+              : "Tidak ada pengajuan tertunda"}
           </p>
-        </div>
+        </Link>
 
         <div className="rounded-xl border border-slate-200 bg-white p-5">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500">

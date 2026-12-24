@@ -48,4 +48,104 @@ export interface EntityContext {
   entity: Entity;
   accounts: ChartOfAccount[];
   periods: AccountingPeriod[];
+  pendingApprovalCount: number;
+  cashBalance: number;
+}
+
+export type JournalEntryStatus =
+  | "DRAFT"
+  | "PENDING_APPROVAL"
+  | "POSTED"
+  | "REJECTED";
+
+export type JournalSourceType = "MANUAL" | "AGENT" | "CORRECTION" | "SEED";
+
+export interface JournalLine {
+  id: string;
+  journalEntryId: string;
+  entityId: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  accountCategory: AccountCategory;
+  lineNo: number;
+  debit: number;
+  credit: number;
+  memo: string;
+}
+
+export interface JournalEntry {
+  id: string;
+  entityId: string;
+  periodId: string;
+  periodLabel: string;
+  entryNumber: string;
+  entryDate: string;
+  description: string;
+  status: JournalEntryStatus;
+  sourceType: JournalSourceType;
+  sourceDocumentId: string | null;
+  reversesEntryId: string | null;
+  reversesEntryNumber: string | null;
+  rationale: string;
+  createdBy: string;
+  postedAt: string | null;
+  postedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  totalDebit: number;
+  totalCredit: number;
+  lines: JournalLine[];
+}
+
+export type ApprovalRequestType =
+  | "POST_JOURNAL"
+  | "CORRECTION_JOURNAL"
+  | "CLOSE_PERIOD"
+  | "FINALIZE_TAX_SUMMARY";
+
+export type ApprovalRequestStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "EDITED_AND_APPROVED"
+  | "REJECTED";
+
+export interface ApprovalEvidenceItem {
+  label: string;
+  detail: string;
+  refId?: string;
+}
+
+export interface ApprovalRequest {
+  id: string;
+  entityId: string;
+  requestType: ApprovalRequestType;
+  status: ApprovalRequestStatus;
+  targetJournalEntryId: string | null;
+  targetPeriodId: string | null;
+  requestedBy: string;
+  rationale: string;
+  evidenceSummary: ApprovalEvidenceItem[];
+  beforeState: Record<string, unknown> | null;
+  proposedState: Record<string, unknown>;
+  afterState: Record<string, unknown> | null;
+  decisionBy: string | null;
+  decisionReason: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+  journalEntry: JournalEntry | null;
+  period: AccountingPeriod | null;
+}
+
+export interface AuditLog {
+  id: string;
+  entityId: string;
+  actor: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  rationale: string;
+  beforeState: Record<string, unknown> | null;
+  afterState: Record<string, unknown> | null;
+  createdAt: string;
 }
