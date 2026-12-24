@@ -415,6 +415,11 @@ export interface AgentRun {
   triggerMode: AgentRunTriggerMode;
   instruction: string;
   adapterMode: "LIVE" | "STUB";
+  modelId?: string | null;
+  fallbackUsed?: boolean;
+  fallbackReason?: string | null;
+  hitlOutcomeSummary?: string | null;
+  hitlSyncedAt?: string | null;
   status: AgentRunStatus;
   planSteps: string[];
   summary: string;
@@ -433,6 +438,13 @@ export type AgentStreamEvent =
       triggerMode: AgentRunTriggerMode;
       instruction: string;
       adapterMode: "LIVE" | "STUB";
+      modelId?: string;
+    }
+  | {
+      type: "fallback_activated";
+      runId: string;
+      adapterMode: "STUB";
+      reason: string;
     }
   | {
       type: "plan";

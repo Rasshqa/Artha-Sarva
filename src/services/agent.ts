@@ -1,9 +1,20 @@
-import { google } from "@ai-sdk/google";
-import { generateText, tool } from "ai";
+import { tool } from "ai";
 import { z } from "zod";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
-import { getGeminiAdapter } from "@/lib/ai/gemini-adapter";
+import {
+  buildAgentSystemPrompt,
+  buildDynamicPlanPrompt,
+  dynamicPlanSchema,
+  wrapUntrustedText,
+} from "@/lib/ai/agent-prompts";
+import { getGeminiAdapter, resolveGeminiModelId } from "@/lib/ai/gemini-adapter";
+import {
+  resolveAgentMaxRetries,
+  resolveAgentTimeoutMs,
+  sanitizeProviderErrorMessage,
+  withTimeoutAndRetry,
+} from "@/lib/ai/resilience";
 import { searchTaxRegulation } from "@/lib/tax-regulations";
 import {
   checkDuplicateDocuments,
@@ -48,6 +59,9 @@ import type {
 export const AUTONOMOUS_TOOLS = [
   "extract_source_document",
   "list_chart_of_accounts",
+  "list_source_documents",
+  "list_journal_entries",
+  "list_accounting_periods",
   "check_duplicate_documents",
   "create_draft_journal",
   "parse_bank_statement",
@@ -70,7 +84,6 @@ export type HitlGatedToolName = (typeof HITL_GATED_TOOLS)[number];
 export type AgentToolName = AutonomousToolName | HitlGatedToolName;
 
 const AGENT_ACTOR = "Agen Pembukuan";
-const DEFAULT_MODEL_ID = "gemini-2.5-flash";
 const DEFAULT_WORKFLOW_INSTRUCTION =
   "Proses seluruh Dokumen Sumber yang belum dijurnal, cek duplikat, rekonsiliasi Mutasi Bank, deteksi Anomali, buat Draf Jurnal, siapkan Laporan Keuangan & Ringkasan Pajak dengan rujukan regulasi, lalu ajukan Draf Jurnal ke Gerbang Persetujuan.";
 
@@ -86,6 +99,11 @@ interface AgentRunRow {
   trigger_mode: AgentRunTriggerMode;
   instruction: string;
   adapter_mode: "LIVE" | "STUB";
+  model_id: string | null;
+  fallback_used: boolean | null;
+  fallback_reason: string | null;
+  hitl_outcome_summary: string | null;
+  hitl_synced_at: Date | string | null;
   status: AgentRunStatus;
   plan_steps: string[] | null;
   summary: string;
@@ -140,6 +158,11 @@ function mapRun(row: AgentRunRow, toolCalls: AgentToolCall[]): AgentRun {
     triggerMode: row.trigger_mode,
     instruction: row.instruction,
     adapterMode: row.adapter_mode,
+    modelId: row.model_id ?? null,
+    fallbackUsed: Boolean(row.fallback_used),
+    fallbackReason: row.fallback_reason ?? null,
+    hitlOutcomeSummary: row.hitl_outcome_summary ?? null,
+    hitlSyncedAt: toIsoTimestamp(row.hitl_synced_at),
     status: row.status,
     planSteps: Array.isArray(row.plan_steps) ? row.plan_steps : [],
     summary: row.summary,
@@ -415,7 +438,7 @@ export function buildAgentTools(rec: ToolRecorderContext) {
   const { entityId } = rec;
 
   return {
-    // ── 10 AUTONOMOUS TOOLS ─────────────────────────────────────────────
+    // ── 13 AUTONOMOUS TOOLS ─────────────────────────────────────────────
     extract_source_document: tool({
       description:
         "Ekstrak data terstruktur (pemasok, tanggal, nominal, item, indikasi pajak, skor keyakinan) dari Dokumen Sumber.",
@@ -475,6 +498,139 @@ export function buildAgentTools(rec: ToolRecorderContext) {
             },
             outcomeSummary: `${ctx.accounts.length} akun SAK EMKM aktif dimuat untuk ${ctx.entity.name} (${ctx.entity.taxStatus === "PKP" ? "PKP" : "Non-PKP"}).`,
             targetType: "CHART_OF_ACCOUNTS",
+            targetId: entityId,
+          };
+        }),
+    }),
+
+    list_source_documents: tool({
+      description:
+        "Tampilkan daftar Dokumen Sumber milik Entitas aktif (filter opsional berdasarkan status atau tipe dokumen) tanpa perlu mengetahui UUID sebelumnya.",
+      parameters: z.object({
+        status: z.enum(["UPLOADED", "EXTRACTED", "PARSED", "ERROR"]).optional(),
+        documentType: z
+          .enum(["RECEIPT", "INVOICE", "TRANSFER_PROOF", "BANK_STATEMENT", "OTHER"])
+          .optional(),
+      }),
+      execute: async (args) =>
+        recordToolExecution(rec, "list_source_documents", "AUTONOMOUS", args, async () => {
+          const allDocs = await listSourceDocuments(entityId);
+          const filtered = allDocs.filter((doc) => {
+            if (args.status && doc.status !== args.status) return false;
+            if (args.documentType && doc.documentType !== args.documentType) return false;
+            return true;
+          });
+          return {
+            result: {
+              count: filtered.length,
+              documents: filtered.map((d) => ({
+                id: d.id,
+                fileName: d.fileName,
+                documentType: d.documentType,
+                status: d.status,
+                confidenceScore: d.confidenceScore,
+                vendor: d.extractedData?.vendor ?? null,
+                documentDate: d.extractedData?.documentDate ?? null,
+                invoiceNumber: d.extractedData?.invoiceNumber ?? null,
+                totalAmount: d.extractedData?.totalAmount ?? null,
+                isSyntheticSample: d.isSyntheticSample,
+                createdAt: d.createdAt,
+              })),
+            },
+            outcome: {
+              count: filtered.length,
+              statusFilter: args.status ?? null,
+              documentTypeFilter: args.documentType ?? null,
+            },
+            outcomeSummary: `${filtered.length} Dokumen Sumber ditemukan untuk Entitas aktif${args.status ? ` (status: ${args.status})` : ""}.`,
+            targetType: "SOURCE_DOCUMENT",
+            targetId: entityId,
+          };
+        }),
+    }),
+
+    list_journal_entries: tool({
+      description:
+        "Tampilkan daftar Draf Jurnal, Pending Approval, Jurnal Terposting, atau Ditolak milik Entitas aktif beserta ID, nomor jurnal, tanggal, dan ringkasan baris.",
+      parameters: z.object({
+        status: z
+          .enum(["DRAFT", "PENDING_APPROVAL", "POSTED", "REJECTED"])
+          .optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      }),
+      execute: async (args) =>
+        recordToolExecution(rec, "list_journal_entries", "AUTONOMOUS", args, async () => {
+          const entries = await listJournalEntries(entityId, args.status);
+          const sliced = entries.slice(0, args.limit ?? 50);
+          return {
+            result: {
+              count: sliced.length,
+              totalAvailable: entries.length,
+              entries: sliced.map((e) => ({
+                id: e.id,
+                entryNumber: e.entryNumber,
+                entryDate: e.entryDate,
+                periodId: e.periodId,
+                periodLabel: e.periodLabel,
+                description: e.description,
+                status: e.status,
+                sourceType: e.sourceType,
+                sourceDocumentId: e.sourceDocumentId,
+                reversesEntryId: e.reversesEntryId,
+                totalDebit: e.totalDebit,
+                totalCredit: e.totalCredit,
+                lineCount: e.lines.length,
+                lines: e.lines.map((l) => ({
+                  accountCode: l.accountCode,
+                  accountName: l.accountName,
+                  debit: l.debit,
+                  credit: l.credit,
+                })),
+              })),
+            },
+            outcome: {
+              count: sliced.length,
+              totalAvailable: entries.length,
+              statusFilter: args.status ?? null,
+            },
+            outcomeSummary: `${sliced.length} jurnal ditemukan${args.status ? ` (status: ${args.status})` : ""} untuk Entitas aktif.`,
+            targetType: "JOURNAL_ENTRY",
+            targetId: entityId,
+          };
+        }),
+    }),
+
+    list_accounting_periods: tool({
+      description:
+        "Tampilkan daftar Periode Akuntansi (TERBUKA atau TUTUP_BUKU) milik Entitas aktif beserta ID dan rentang tanggalnya.",
+      parameters: z.object({
+        status: z.enum(["TERBUKA", "TUTUP_BUKU"]).optional(),
+      }),
+      execute: async (args) =>
+        recordToolExecution(rec, "list_accounting_periods", "AUTONOMOUS", args, async () => {
+          const ctx = await getEntityContext(entityId);
+          if (!ctx) throw new LedgerError("Entitas tidak ditemukan", 404);
+          const periods = ctx.periods.filter((p) =>
+            args.status ? p.status === args.status : true,
+          );
+          return {
+            result: {
+              count: periods.length,
+              periods: periods.map((p) => ({
+                id: p.id,
+                label: p.label,
+                startDate: p.startDate,
+                endDate: p.endDate,
+                status: p.status,
+                closedAt: p.closedAt,
+              })),
+            },
+            outcome: {
+              count: periods.length,
+              statusFilter: args.status ?? null,
+            },
+            outcomeSummary: `${periods.length} Periode Akuntansi ditemukan${args.status ? ` (status: ${args.status})` : ""} untuk ${ctx.entity.name}.`,
+            targetType: "ACCOUNTING_PERIOD",
             targetId: entityId,
           };
         }),
@@ -1327,13 +1483,18 @@ async function runDeterministicStubWorkflow(params: {
   };
 }
 
+export interface RunAgentOptions {
+  triggerMode?: AgentRunTriggerMode;
+  instruction?: string;
+  onEvent?: (event: AgentStreamEvent) => void;
+  timeoutMs?: number;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+}
+
 export async function runAgentOrchestrator(
   entityId: string,
-  options: {
-    triggerMode?: AgentRunTriggerMode;
-    instruction?: string;
-    onEvent?: (event: AgentStreamEvent) => void;
-  } = {},
+  options: RunAgentOptions = {},
 ): Promise<AgentRun> {
   await ensureDemoSeeded();
   const ctx = await getEntityContext(entityId);
@@ -1345,15 +1506,27 @@ export async function runAgentOrchestrator(
   const instruction =
     options.instruction?.trim() || DEFAULT_WORKFLOW_INSTRUCTION;
   const adapter = getGeminiAdapter();
-  const adapterMode: "LIVE" | "STUB" = adapter.isStub ? "STUB" : "LIVE";
+  const initialAdapterMode: "LIVE" | "STUB" = adapter.isStub ? "STUB" : "LIVE";
+  const resolvedModelId = adapter.isStub
+    ? "stub-deterministic"
+    : (adapter.modelId?.trim() || resolveGeminiModelId());
+  const timeoutMs = resolveAgentTimeoutMs(options.timeoutMs);
+  const maxRetries = resolveAgentMaxRetries(options.maxRetries);
 
   const createRes = await query<AgentRunRow>(
     `INSERT INTO agent_runs (
-       entity_id, trigger_mode, instruction, adapter_mode, status, actor
+       entity_id, trigger_mode, instruction, adapter_mode, model_id, status, actor
      )
-     VALUES ($1, $2, $3, $4, 'RUNNING', $5)
+     VALUES ($1, $2, $3, $4, $5, 'RUNNING', $6)
      RETURNING *`,
-    [entityId, triggerMode, instruction, adapterMode, AGENT_ACTOR],
+    [
+      entityId,
+      triggerMode,
+      instruction,
+      initialAdapterMode,
+      resolvedModelId,
+      AGENT_ACTOR,
+    ],
   );
   const runId = createRes.rows[0].id;
 
@@ -1362,7 +1535,8 @@ export async function runAgentOrchestrator(
     runId,
     triggerMode,
     instruction,
-    adapterMode,
+    adapterMode: initialAdapterMode,
+    modelId: resolvedModelId,
   });
 
   let stepCounter = 0;
@@ -1381,6 +1555,9 @@ export async function runAgentOrchestrator(
   const tools = buildAgentTools(rec);
 
   try {
+    let finalAdapterMode: "LIVE" | "STUB" = initialAdapterMode;
+    let fallbackUsed = false;
+    let fallbackReason: string | null = null;
     let planSteps: string[] = [];
     let summary = "";
 
@@ -1394,34 +1571,123 @@ export async function runAgentOrchestrator(
       planSteps = stubResult.planSteps;
       summary = stubResult.summary;
     } else {
-      planSteps = buildStubPlanSteps(instruction);
-      options.onEvent?.({ type: "plan", runId, steps: planSteps });
-      await query(
-        `UPDATE agent_runs SET plan_steps = $1::jsonb WHERE id = $2`,
-        [JSON.stringify(planSteps), runId],
-      );
+      const deadlineAt = Date.now() + timeoutMs;
+      try {
+        const [docs, journals] = await Promise.all([
+          listSourceDocuments(entityId),
+          listJournalEntries(entityId),
+        ]);
+        const planningSnapshot = {
+          entityName: ctx.entity.name,
+          taxStatus: ctx.entity.taxStatus,
+          taxpayerType: ctx.entity.taxpayerType,
+          openPeriods: ctx.periods.map((p) => ({
+            label: p.label,
+            startDate: p.startDate,
+            endDate: p.endDate,
+            status: p.status,
+          })),
+          uploadedDocumentCount: docs.filter((d) => d.status === "UPLOADED").length,
+          extractedDocumentCount: docs.filter((d) => d.status === "EXTRACTED").length,
+          draftJournalCount: journals.filter((j) => j.status === "DRAFT").length,
+          postedJournalCount: journals.filter((j) => j.status === "POSTED").length,
+          pendingApprovalCount: ctx.pendingApprovalCount,
+          openAnomalyCount: ctx.openAnomalyCount,
+          cashBalance: ctx.cashBalance,
+        };
 
-      const systemPrompt = [
-        "Anda adalah Agen Pembukuan untuk platform akuntansi SAK EMKM Artha Sarva (Bahasa Indonesia).",
-        `Entitas aktif: ${ctx.entity.name} (${ctx.entity.taxStatus === "PKP" ? "PKP" : "Non-PKP"}, ${ctx.entity.taxpayerType}).`,
-        `Periode aktif: ${ctx.periods[0]?.label ?? "-"} (${ctx.periods[0]?.status ?? "-"}).`,
-        "Selalu gunakan domain vocabulary: Entitas, Daftar Akun, Dokumen Sumber, Draf Jurnal, Jurnal Terposting, Buku Besar, Mutasi Bank, Rekonsiliasi Bank, Anomali, Gerbang Persetujuan, Jejak Audit, Laporan Keuangan, Ringkasan Pajak.",
-        "Aturan wajib HITL: Anda TIDAK PERNAH dapat langsung memposting jurnal ke Buku Besar, mengunci Periode Akuntansi, atau memfinalisasi Ringkasan Pajak. Untuk tindakan tersebut wajib panggil tool request_* agar masuk ke Gerbang Persetujuan berstatus PENDING.",
-      ].join("\n");
+        const systemPrompt = buildAgentSystemPrompt(ctx);
+        const planResult = await withTimeoutAndRetry(
+          ({ signal }) =>
+            adapter.generateStructured({
+              system: systemPrompt,
+              prompt: buildDynamicPlanPrompt(planningSnapshot, instruction),
+              schema: dynamicPlanSchema,
+              fallback: { steps: [] },
+              abortSignal: signal,
+            }),
+          {
+            timeoutMs,
+            maxRetries,
+            baseDelayMs: options.retryBaseDelayMs,
+            deadlineAt,
+          },
+        );
+        planSteps = planResult.steps;
+        options.onEvent?.({ type: "plan", runId, steps: planSteps });
+        await query(
+          `UPDATE agent_runs SET plan_steps = $1::jsonb WHERE id = $2`,
+          [JSON.stringify(planSteps), runId],
+        );
 
-      const result = await generateText({
-        model: google(DEFAULT_MODEL_ID),
-        system: systemPrompt,
-        prompt: instruction,
-        tools,
-        maxSteps: 12,
-      });
+        const result = await withTimeoutAndRetry(
+          ({ signal }) =>
+            adapter.runAgentLoop({
+              system: systemPrompt,
+              prompt: wrapUntrustedText("user_instruction", instruction),
+              tools,
+              maxSteps: 12,
+              abortSignal: signal,
+            }),
+          {
+            timeoutMs,
+            maxRetries,
+            baseDelayMs: options.retryBaseDelayMs,
+            deadlineAt,
+          },
+        );
 
-      summary =
-        result.text.trim() ||
-        (rec.pendingApprovalIds.size > 0
-          ? `Agen Pembukuan berhenti di Gerbang Persetujuan (${rec.pendingApprovalIds.size} pengajuan PENDING).`
-          : "Agen Pembukuan selesai menjalankan instruksi.");
+        summary =
+          result.text.trim() ||
+          (rec.pendingApprovalIds.size > 0
+            ? `Agen Pembukuan berhenti di Gerbang Persetujuan (${rec.pendingApprovalIds.size} pengajuan PENDING).`
+            : "Agen Pembukuan selesai menjalankan instruksi.");
+      } catch (liveErr) {
+        fallbackUsed = true;
+        finalAdapterMode = "STUB";
+        fallbackReason = sanitizeProviderErrorMessage(liveErr);
+
+        options.onEvent?.({
+          type: "fallback_activated",
+          runId,
+          adapterMode: "STUB",
+          reason: fallbackReason,
+        });
+
+        await withTransaction(async (client) => {
+          await client.query(
+            `UPDATE agent_runs
+             SET adapter_mode = 'STUB',
+                 fallback_used = TRUE,
+                 fallback_reason = $1
+             WHERE id = $2`,
+            [fallbackReason, runId],
+          );
+          await writeAuditLog(client, {
+            entityId,
+            actor: AGENT_ACTOR,
+            action: "AGENT_FALLBACK_ACTIVATED",
+            targetType: "AGENT_RUN",
+            targetId: runId,
+            rationale: `Fallback ke mode deterministik karena inferensi live gagal: ${fallbackReason}`,
+            beforeState: { adapterMode: "LIVE", modelId: resolvedModelId },
+            afterState: {
+              adapterMode: "STUB",
+              fallbackUsed: true,
+              fallbackReason,
+            },
+          });
+        });
+
+        const stubResult = await runDeterministicStubWorkflow({
+          entityId,
+          instruction,
+          tools,
+          rec,
+        });
+        planSteps = stubResult.planSteps;
+        summary = `[Fallback Deterministik] Inferensi live (${resolvedModelId}) tidak tersedia sehingga alur aman dijalankan secara deterministik. ${stubResult.summary}`;
+      }
     }
 
     const pendingApprovalIds = [...rec.pendingApprovalIds];
@@ -1439,14 +1705,20 @@ export async function runAgentOrchestrator(
 
     const updatedRes = await query<AgentRunRow>(
       `UPDATE agent_runs
-       SET status = $1,
-           plan_steps = $2::jsonb,
-           summary = $3,
-           pending_approval_ids = $4::jsonb,
+       SET adapter_mode = $1,
+           fallback_used = $2,
+           fallback_reason = $3,
+           status = $4,
+           plan_steps = $5::jsonb,
+           summary = $6,
+           pending_approval_ids = $7::jsonb,
            completed_at = now()
-       WHERE id = $5
+       WHERE id = $8
        RETURNING *`,
       [
+        finalAdapterMode,
+        fallbackUsed,
+        fallbackReason,
         finalStatus,
         JSON.stringify(planSteps),
         summary,

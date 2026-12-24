@@ -1287,6 +1287,129 @@ export async function getApprovalRequest(
   return hydrated ?? null;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function syncAgentRunsForDecidedApproval(
+  client: PoolClient,
+  params: {
+    entityId: string;
+    approvalId: string;
+    actor: string;
+  },
+): Promise<void> {
+  const runsRes = await client.query<{
+    id: string;
+    pending_approval_ids: unknown;
+    summary: string;
+  }>(
+    `SELECT id, pending_approval_ids, summary
+     FROM agent_runs
+     WHERE entity_id = $1
+       AND status = 'AWAITING_APPROVAL'
+       AND pending_approval_ids ? $2
+     FOR UPDATE`,
+    [params.entityId, params.approvalId],
+  );
+
+  for (const runRow of runsRes.rows) {
+    const rawIds = Array.isArray(runRow.pending_approval_ids)
+      ? runRow.pending_approval_ids
+      : [];
+    const approvalIds = rawIds.filter(
+      (value): value is string =>
+        typeof value === "string" && UUID_RE.test(value),
+    );
+    if (approvalIds.length === 0) continue;
+
+    const statusesRes = await client.query<{
+      id: string;
+      status: ApprovalRequestStatus;
+      request_type: ApprovalRequestType;
+      decision_by: string | null;
+      decision_reason: string | null;
+    }>(
+      `SELECT id, status, request_type, decision_by, decision_reason
+       FROM approval_requests
+       WHERE entity_id = $1 AND id = ANY($2::uuid[])`,
+      [params.entityId, approvalIds],
+    );
+
+    if (statusesRes.rows.some((row) => row.status === "PENDING")) {
+      continue;
+    }
+
+    let approvedCount = 0;
+    let editedCount = 0;
+    let rejectedCount = 0;
+    const actors = new Set<string>();
+    for (const row of statusesRes.rows) {
+      if (row.status === "APPROVED") approvedCount += 1;
+      else if (row.status === "EDITED_AND_APPROVED") editedCount += 1;
+      else if (row.status === "REJECTED") rejectedCount += 1;
+      if (row.decision_by?.trim()) {
+        actors.add(row.decision_by.trim());
+      }
+    }
+
+    const parts: string[] = [];
+    if (approvedCount > 0) parts.push(`${approvedCount} disetujui`);
+    if (editedCount > 0) parts.push(`${editedCount} diubah & disetujui`);
+    if (rejectedCount > 0) parts.push(`${rejectedCount} ditolak`);
+    const actorClause =
+      actors.size > 0 ? ` (diputuskan oleh ${[...actors].join(", ")})` : "";
+    const outcomeSummary =
+      parts.length > 0
+        ? `Hasil Gerbang Persetujuan: ${parts.join(", ")}${actorClause}.`
+        : "Hasil Gerbang Persetujuan: seluruh pengajuan terkait telah selesai diproses.";
+
+    const updated = await client.query<{ id: string }>(
+      `UPDATE agent_runs
+       SET status = 'COMPLETED',
+           summary = CASE
+             WHEN length(trim(summary)) > 0 THEN summary || E'\\n' || $1
+             ELSE $1
+           END,
+           hitl_outcome_summary = $1,
+           hitl_synced_at = now(),
+           completed_at = COALESCE(completed_at, now())
+       WHERE id = $2
+         AND entity_id = $3
+         AND status = 'AWAITING_APPROVAL'
+       RETURNING id`,
+      [outcomeSummary, runRow.id, params.entityId],
+    );
+
+    if (updated.rows.length > 0) {
+      await writeAuditLog(client, {
+        entityId: params.entityId,
+        actor: params.actor,
+        action: "SYNC_AGENT_RUN_COMPLETED",
+        targetType: "AGENT_RUN",
+        targetId: runRow.id,
+        rationale: outcomeSummary,
+        beforeState: {
+          status: "AWAITING_APPROVAL",
+          pendingApprovalIds: approvalIds,
+        },
+        afterState: {
+          status: "COMPLETED",
+          approvedCount,
+          editedCount,
+          rejectedCount,
+          decisions: statusesRes.rows.map((r) => ({
+            approvalId: r.id,
+            requestType: r.request_type,
+            status: r.status,
+            decisionBy: r.decision_by,
+            decisionReason: r.decision_reason,
+          })),
+        },
+      });
+    }
+  }
+}
+
 export async function decideApprovalRequest(
   entityId: string,
   approvalId: string,
@@ -1392,6 +1515,11 @@ export async function decideApprovalRequest(
         rationale: parsed.reason,
         beforeState,
         afterState,
+      });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
       });
       return;
     }
@@ -1544,6 +1672,11 @@ export async function decideApprovalRequest(
         beforeState,
         afterState,
       });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
+      });
       return;
     }
 
@@ -1621,6 +1754,11 @@ export async function decideApprovalRequest(
         beforeState,
         afterState,
       });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
+      });
       return;
     }
 
@@ -1678,6 +1816,11 @@ export async function decideApprovalRequest(
       rationale: parsed.reason || reqRow.rationale,
       beforeState: reqRow.before_state,
       afterState,
+    });
+    await syncAgentRunsForDecidedApproval(client, {
+      entityId,
+      approvalId: reqRow.id,
+      actor: parsed.actor,
     });
   });
 
