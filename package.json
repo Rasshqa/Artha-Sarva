@@ -1,0 +1,38 @@
+{
+  "name": "artha-sarva",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:reset-demo": "tsx src/db/reset-cli.ts",
+    "test:integration": "vitest run",
+    "test:e2e": "playwright test",
+    "test": "pnpm test:integration && pnpm test:e2e"
+  },
+  "dependencies": {
+    "@ai-sdk/google": "^1.2.0",
+    "ai": "^4.3.0",
+    "lucide-react": "^0.511.0",
+    "next": "^15.3.0",
+    "pg": "^8.16.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.52.0",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  }
+}
