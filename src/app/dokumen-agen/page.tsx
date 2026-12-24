@@ -4,16 +4,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  CloudUpload,
+  FileCheck2,
   FileSpreadsheet,
   FileText,
-  FileUp,
   Loader2,
   Send,
-  Sparkles,
+  Upload,
+  X,
 } from "lucide-react";
 import { AgentPanel } from "@/components/agent-panel";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
 import type { SourceDocument, SourceDocumentType } from "@/types/domain";
 
@@ -33,32 +40,31 @@ const FIELD_LABELS: Record<string, string> = {
   taxHints: "Indikasi Pajak",
 };
 
-function ConfidenceBadge({
-  label,
-  score,
-}: {
-  label: string;
-  score: number;
-}) {
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function ConfidenceBadge({ label, score }: { label: string; score: number }) {
   const pct = Math.round(score * 100);
   const isLow = score < 0.75;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+      className={`font-metric inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-4 tabular-nums ${
         isLow
-          ? "border-amber-300 bg-amber-50 text-amber-800"
-          : "border-emerald-200 bg-emerald-50 text-emerald-800"
+          ? "border border-[#F9AB00]/60 bg-[#FEF7E0] text-[#8A4F00]"
+          : "bg-[#E6F4EA] text-[#137333]"
       }`}
     >
-      {isLow && <AlertTriangle className="h-3 w-3" />}
-      {label}: {pct}%
+      {isLow && <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />}
+      <span>{label}: {pct}%</span>
     </span>
   );
 }
 
 export default function DokumenAgenPage() {
-  const { context, activeEntityId, refreshContext, showNotice } =
-    useEntityWorkspace();
+  const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -66,25 +72,25 @@ export default function DokumenAgenPage() {
   const [busyDocId, setBusyDocId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<string>("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
+  const [mobileTab, setMobileTab] = useState<"dokumen" | "agen">("dokumen");
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dropzoneRef = useRef<HTMLLabelElement | null>(null);
 
   const fetchDocuments = useCallback(async () => {
     if (!activeEntityId) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/entities/${activeEntityId}/documents`, {
-        cache: "no-store",
-      });
+      const res = await fetch(`/api/entities/${activeEntityId}/documents`, { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memuat Dokumen Sumber");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal memuat Dokumen Sumber");
       setDocuments((data.documents as SourceDocument[]) ?? []);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Gagal memuat Dokumen Sumber",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Gagal memuat Dokumen Sumber");
     } finally {
       setLoading(false);
     }
@@ -94,22 +100,72 @@ export default function DokumenAgenPage() {
     void fetchDocuments();
   }, [fetchDocuments]);
 
+  const focusUploadDropzone = useCallback(() => {
+    setMobileTab("dokumen");
+    window.requestAnimationFrame(() => {
+      dropzoneRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      dropzoneRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("focus") === "upload") focusUploadDropzone();
+    const handleFocusEvent = () => focusUploadDropzone();
+    window.addEventListener("artha-sarva:focus-upload", handleFocusEvent);
+    return () => window.removeEventListener("artha-sarva:focus-upload", handleFocusEvent);
+  }, [focusUploadDropzone]);
+
   if (!context) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+      <div className="rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] leading-5 text-[#444746]">
         Memuat ruang kerja Dokumen Sumber...
       </div>
     );
   }
 
+  const clearSelectedFile = () => {
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    setSelectedFile(file);
+    if (file) setErrorMsg(null);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragging) setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const droppedFile = e.dataTransfer.files?.[0] ?? null;
+    if (droppedFile) {
+      setSelectedFile(droppedFile);
+      setErrorMsg(null);
+    }
+  };
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    const file = fileInputRef.current?.files?.[0];
+    const file = selectedFile ?? fileInputRef.current?.files?.[0] ?? null;
     if (!file) {
       setErrorMsg("Pilih file nota, faktur, bukti transfer, atau CSV/XLSX terlebih dahulu.");
       return;
     }
-
     setUploading(true);
     setErrorMsg(null);
     try {
@@ -119,21 +175,16 @@ export default function DokumenAgenPage() {
 
       const lower = file.name.toLowerCase();
       const isBankFile =
-        selectedType === "BANK_STATEMENT" ||
-        lower.endsWith(".csv") ||
-        lower.endsWith(".xlsx");
-
+        selectedType === "BANK_STATEMENT" || lower.endsWith(".csv") || lower.endsWith(".xlsx");
       const endpoint = isBankFile
         ? `/api/entities/${activeEntityId}/bank-mutations`
         : `/api/entities/${activeEntityId}/documents`;
 
       const res = await fetch(endpoint, { method: "POST", body: formData });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal mengunggah Dokumen Sumber");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal mengunggah Dokumen Sumber");
 
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      clearSelectedFile();
       setSelectedType("");
       showNotice(
         isBankFile
@@ -152,30 +203,21 @@ export default function DokumenAgenPage() {
     setLoadingSample(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/entities/${activeEntityId}/sample-kit`, {
-        method: "POST",
-      });
+      const res = await fetch(`/api/entities/${activeEntityId}/sample-kit`, { method: "POST" });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memuat Synthetic Sample Kit");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal memuat Synthetic Sample Kit");
       showNotice(
         `Sample Kit dimuat: ${data.documents?.length ?? 0} Dokumen Sumber, ${data.importedMutationCount ?? 0} Mutasi Bank BCA, dan ${data.anomalies?.length ?? 0} Anomali terdeteksi.`,
       );
       await Promise.all([fetchDocuments(), refreshContext()]);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Gagal memuat Sample Kit",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Gagal memuat Sample Kit");
     } finally {
       setLoadingSample(false);
     }
   };
 
-  const handleDraftJournal = async (
-    docId: string,
-    submitForApproval: boolean,
-  ) => {
+  const handleDraftJournal = async (docId: string, submitForApproval: boolean) => {
     setBusyDocId(docId);
     setErrorMsg(null);
     try {
@@ -188,9 +230,7 @@ export default function DokumenAgenPage() {
         },
       );
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal membuat Draf Jurnal");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal membuat Draf Jurnal");
       showNotice(
         submitForApproval
           ? `Draf Jurnal ${data.journal?.entryNumber ?? ""} dibuat dan diajukan ke Gerbang Persetujuan.`
@@ -198,392 +238,481 @@ export default function DokumenAgenPage() {
       );
       await refreshContext();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Gagal membuat Draf Jurnal",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Gagal membuat Draf Jurnal");
     } finally {
       setBusyDocId(null);
     }
   };
 
+  const toggleExpandDoc = (docId: string) => {
+    setExpandedDocs((prev) => ({ ...prev, [docId]: !prev[docId] }));
+  };
+
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-            Dokumen &amp; Agen Pembukuan
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <span className="text-[12px] font-semibold uppercase tracking-[0.5px] text-[#0B57D0]">
+            Dokumen Sumber &amp; Agen Pembukuan
+          </span>
+          <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.2px] text-[#1F1F1F] lg:text-[24px] lg:leading-8">
             Dokumen Sumber &amp; Agen Pembukuan
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="text-[14px] leading-5 text-[#444746]">
             Entitas aktif:{" "}
-            <strong className="text-slate-900">{context.entity.name}</strong> (
-            {context.entity.taxStatus === "PKP" ? "PKP" : "Non-PKP"})
+            <strong className="font-semibold text-[#1F1F1F]">{context.entity.name}</strong>{" "}
+            ({context.entity.taxStatus === "PKP" ? "PKP" : "Non-PKP"}). Unggah bukti
+            transaksi lalu jalankan{" "}
+            <strong className="font-semibold text-[#1F1F1F]">Agen Pembukuan</strong>{" "}
+            untuk menyiapkan Draf Jurnal.
           </p>
         </div>
 
+        <Link
+          href="/gerbang-persetujuan"
+          className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-4 py-1.5 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
+        >
+          <span>Gerbang Persetujuan</span>
+          <span className="font-metric inline-flex min-w-5 items-center justify-center rounded-full bg-[#FEF7E0] px-1.5 py-0.5 text-[11px] font-semibold text-[#8A4F00] tabular-nums">
+            {context.pendingApprovalCount}
+          </span>
+        </Link>
+      </header>
+
+      {/* Mobile 2-Option Material 3 Segmented Switcher (< 1024px) */}
+      <div
+        data-testid="mobile-doc-agent-tabs"
+        role="tablist"
+        aria-label="Pilih tampilan Dokumen atau Agen Pembukuan"
+        className="grid min-h-[48px] grid-cols-2 overflow-hidden rounded-full border border-[#747775] bg-[#FFFFFF] lg:hidden"
+      >
         <button
           type="button"
-          onClick={handleLoadSampleKit}
-          disabled={loadingSample}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 disabled:opacity-60"
+          role="tab"
+          data-testid="mobile-tab-dokumen"
+          aria-selected={mobileTab === "dokumen"}
+          onClick={() => setMobileTab("dokumen")}
+          className={`flex min-h-[48px] items-center justify-center gap-1.5 border-r border-[#747775] px-3 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out ${
+            mobileTab === "dokumen"
+              ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
+              : "bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
+          }`}
         >
-          {loadingSample ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Sparkles className="h-4 w-4" />
-          )}
-          Muat Sampel Nota &amp; Mutasi BCA
+          {mobileTab === "dokumen" && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          <span className="tabular-nums">Dokumen Sumber ({documents.length})</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          data-testid="mobile-tab-agen"
+          aria-selected={mobileTab === "agen"}
+          onClick={() => setMobileTab("agen")}
+          className={`flex min-h-[48px] items-center justify-center gap-1.5 px-3 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out ${
+            mobileTab === "agen"
+              ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
+              : "bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
+          }`}
+        >
+          {mobileTab === "agen" && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          <span>Agen Pembukuan</span>
         </button>
       </div>
 
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="flex items-start gap-2 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6] px-4 py-3 text-[13px] leading-[18px] text-[#B3261E]"
         >
-          {errorMsg}
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
-      <AgentPanel
-        entityId={activeEntityId}
-        entityName={context.entity.name}
-        onRunFinished={async () => {
-          await Promise.all([fetchDocuments(), refreshContext()]);
-        }}
-      />
+      {/* Desktop 55% / 45% 2-Column Workspace (CSS-toggled on mobile so AgentPanel stays mounted) */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[11fr_9fr] lg:items-start">
+        <div className={mobileTab === "dokumen" ? "flex min-w-0 flex-col gap-6" : "hidden min-w-0 flex-col gap-6 lg:flex"}>
+          <section
+            aria-labelledby="upload-card-title"
+            className="flex flex-col gap-5 rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-5 lg:p-6"
+          >
+            <div className="flex flex-col gap-1">
+              <h2 id="upload-card-title" className="text-[16px] font-semibold leading-6 text-[#1F1F1F]">
+                Unggah Dokumen Sumber
+              </h2>
+              <p className="text-[13px] leading-[18px] text-[#444746]">
+                Pilih foto nota, PDF faktur, bukti transfer WhatsApp, atau file Mutasi
+                Bank (CSV/XLSX). Bidang dengan keyakinan di bawah 75% otomatis ditandai
+                untuk diperiksa.
+              </p>
+            </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <section className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
-          <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <FileUp className="h-4 w-4 text-emerald-700" />
-            Unggah Dokumen Sumber
-          </div>
-          <p className="mt-1 text-xs text-slate-600">
-            Unggah foto nota, faktur PDF, bukti transfer WhatsApp (PNG/JPG/PDF),
-            atau file Mutasi Bank (CSV/XLSX).
-          </p>
-
-          <form onSubmit={handleUpload} className="mt-4 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="sm:col-span-2">
-                <label
-                  htmlFor="doc-file"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Pilih File Dokumen Sumber
-                </label>
+            <form onSubmit={handleUpload} className="flex flex-col gap-4">
+              <label
+                ref={dropzoneRef}
+                htmlFor="doc-file"
+                tabIndex={-1}
+                data-testid="document-dropzone"
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors duration-150 ease-out focus:outline-2 focus:outline-[#0B57D0] focus:outline-offset-2 focus-visible:outline-2 focus-visible:outline-[#0B57D0] ${
+                  isDragging
+                    ? "border-[#1A73E8] bg-[#E8F0FE]/70"
+                    : "border-[#747775]/70 bg-[#F8F9FA] hover:bg-[#F1F3F4]/80"
+                }`}
+              >
                 <input
                   id="doc-file"
                   ref={fileInputRef}
+                  data-testid="document-file-input"
                   type="file"
                   accept="image/*,.pdf,.csv,.xlsx"
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1 file:text-xs file:font-semibold file:text-emerald-800 hover:file:bg-emerald-100"
+                  onChange={handleFileChange}
+                  className="sr-only"
                 />
-              </div>
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#D3E3FD]/70 text-[#0B57D0]">
+                  <CloudUpload className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <span className="text-[14px] font-semibold leading-5 text-[#1F1F1F]">
+                  Tarik file ke sini atau pilih dari perangkat
+                </span>
+                <span className="text-[12px] leading-4 text-[#5F6368]">
+                  JPG, PNG, PDF, CSV, atau XLSX hingga 10 MB per dokumen
+                </span>
+              </label>
 
-              <div>
-                <label
-                  htmlFor="doc-type"
-                  className="block text-xs font-medium text-slate-700"
-                >
-                  Jenis Dokumen (Opsional)
-                </label>
-                <select
-                  id="doc-type"
-                  value={selectedType}
-                  onChange={(e) => setSelectedType(e.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
-                >
-                  <option value="">Deteksi Otomatis</option>
-                  <option value="RECEIPT">Nota Belanja</option>
-                  <option value="INVOICE">Faktur Pemasok</option>
-                  <option value="TRANSFER_PROOF">Bukti Transfer WA</option>
-                  <option value="BANK_STATEMENT">Mutasi Bank (CSV/XLSX)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="submit"
-                disabled={uploading}
-                className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
-              >
-                {uploading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileUp className="h-3.5 w-3.5" />
-                )}
-                Unggah &amp; Ekstrak Otomatis
-              </button>
-
-              <Link
-                href="/rekonsiliasi-anomali"
-                className="text-xs font-medium text-emerald-700 underline-offset-2 hover:underline"
-              >
-                Lihat Rekonsiliasi Bank &amp; Anomali →
-              </Link>
-              <Link
-                href="/gerbang-persetujuan"
-                className="text-xs font-medium text-slate-600 underline-offset-2 hover:underline"
-              >
-                Buka Gerbang Persetujuan ({context.pendingApprovalCount}) →
-              </Link>
-            </div>
-          </form>
-        </section>
-
-        <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Sparkles className="h-4 w-4 text-emerald-700" />
-            Prinsip Kendali Manusia (HITL)
-          </div>
-          <ul className="mt-2.5 space-y-2 text-xs text-slate-600">
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
-              <span>
-                Ekstraksi menandai bidang dengan keyakinan{" "}
-                <strong>&lt; 75%</strong> agar akuntan mudah memeriksa.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
-              <span>
-                <strong>Draf Jurnal</strong> yang dibuat agen tidak pernah
-                langsung mengubah <strong>Buku Besar</strong> tanpa persetujuan
-                di <strong>Gerbang Persetujuan</strong>.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-700" />
-              <span>
-                Sample Kit 100% sintetis memuat nota duplikat &amp; selisih
-                mutasi BCA untuk uji coba cepat.
-              </span>
-            </li>
-          </ul>
-        </section>
-      </div>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900">
-            Daftar Dokumen Sumber ({documents.length})
-          </h2>
-          {loading && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Memuat...
-            </span>
-          )}
-        </div>
-
-        {documents.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-            Belum ada Dokumen Sumber untuk <strong>{context.entity.name}</strong>.
-            Unggah nota/faktur di atas atau klik{" "}
-            <strong>Muat Sampel Nota &amp; Mutasi BCA</strong>.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {documents.map((doc) => {
-              const ex = doc.extractedData;
-              const isBank = doc.documentType === "BANK_STATEMENT";
-              return (
-                <article
-                  key={doc.id}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
-                >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isBank ? (
-                          <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-                        ) : (
-                          <FileText className="h-4 w-4 text-emerald-700" />
-                        )}
-                        <h3 className="text-sm font-semibold text-slate-900">
-                          {doc.fileName}
-                        </h3>
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                          {DOC_TYPE_LABELS[doc.documentType]}
-                        </span>
-                        {doc.isSyntheticSample && (
-                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
-                            Sampel Sintetis
-                          </span>
-                        )}
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500">
-                          {doc.storageBackend}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-500">
-                        Diunggah {formatDateTimeId(doc.createdAt)} oleh{" "}
-                        {doc.createdBy} • Status: <strong>{doc.status}</strong>
-                      </p>
-                    </div>
-
-                    {!isBank && ex && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={busyDocId === doc.id}
-                          onClick={() => handleDraftJournal(doc.id, false)}
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-                        >
-                          Buat Draf Jurnal
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyDocId === doc.id}
-                          onClick={() => handleDraftJournal(doc.id, true)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-                        >
-                          {busyDocId === doc.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Send className="h-3.5 w-3.5" />
-                          )}
-                          Ajukan ke Gerbang Persetujuan
-                        </button>
-                      </div>
-                    )}
+              {selectedFile && (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-[#DADCE0] bg-[#E8F0FE]/60 px-3.5 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <FileText className="h-4 w-4 shrink-0 text-[#0B57D0]" aria-hidden="true" />
+                    <span className="truncate text-[13px] font-medium text-[#1F1F1F]">
+                      {selectedFile.name}
+                    </span>
+                    <span className="font-metric shrink-0 text-[12px] text-[#444746] tabular-nums">
+                      ({formatFileSize(selectedFile.size)})
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={clearSelectedFile}
+                    aria-label="Hapus file terpilih"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#444746] transition-colors duration-150 ease-out hover:bg-[#D3E3FD] hover:text-[#041E49]"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
-                  {!isBank && ex && (
-                    <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
-                      <div className="grid gap-3 sm:grid-cols-4">
-                        <div className="rounded-lg bg-slate-50 p-3">
-                          <div className="text-[11px] font-medium text-slate-500">
-                            Pemasok / Vendor
-                          </div>
-                          <div className="mt-0.5 text-sm font-semibold text-slate-900">
-                            {ex.vendor}
+              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <div className="relative min-w-[190px] flex-1">
+                  <label htmlFor="doc-type" className="sr-only">Jenis Dokumen</label>
+                  <select
+                    id="doc-type"
+                    aria-label="Jenis Dokumen"
+                    value={selectedType}
+                    onChange={(e) => setSelectedType(e.target.value)}
+                    className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] py-2 pr-9 pl-3 text-[14px] font-medium text-[#1F1F1F] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/25 sm:min-h-[40px]"
+                  >
+                    <option value="">Pilih jenis otomatis</option>
+                    <option value="RECEIPT">Nota Belanja</option>
+                    <option value="INVOICE">Faktur Pemasok</option>
+                    <option value="TRANSFER_PROOF">Bukti Transfer WA</option>
+                    <option value="BANK_STATEMENT">Mutasi Bank (CSV/XLSX)</option>
+                    <option value="OTHER">Dokumen Lain</option>
+                  </select>
+                  <ChevronDown
+                    className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-[#5F6368]"
+                    aria-hidden="true"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={uploading}
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#1A73E8] px-5 py-2 text-[14px] font-medium leading-5 text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:opacity-60 sm:min-h-[40px]"
+                >
+                  {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}
+                  <span>Unggah Dokumen</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="sample-kit-button"
+                  disabled={loadingSample}
+                  onClick={handleLoadSampleKit}
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-full border border-[#747775] bg-[#FFFFFF] px-5 py-2 text-[14px] font-medium leading-5 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 sm:min-h-[40px]"
+                >
+                  {loadingSample ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <FileCheck2 className="h-4 w-4 text-[#0B57D0]" aria-hidden="true" />}
+                  <span>Muat Sampel Nota &amp; Mutasi BCA</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-4 border-t border-[#DADCE0]/70 pt-3 text-[13px] font-medium">
+              <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 text-[#0B57D0] hover:underline">
+                <span>Lihat Rekonsiliasi &amp; Anomali</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+              <Link href="/gerbang-persetujuan" className="inline-flex items-center gap-1 text-[#444746] hover:text-[#1F1F1F] hover:underline">
+                <span>Buka Gerbang Persetujuan ({context.pendingApprovalCount})</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="doc-list-title"
+            className="flex flex-col gap-4 rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-5 lg:p-6"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <h2 id="doc-list-title" className="text-[16px] font-semibold leading-6 text-[#1F1F1F]">
+                  Daftar Dokumen Sumber
+                </h2>
+                {loading && (
+                  <span className="inline-flex items-center gap-1 text-[12px] text-[#5F6368]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <span>Memuat...</span>
+                  </span>
+                )}
+              </div>
+              <span className="font-metric text-[12px] font-medium text-[#5F6368] tabular-nums">
+                {documents.length} dokumen
+              </span>
+            </div>
+
+            {documents.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-[#BDC1C6] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#444746]">
+                Belum ada Dokumen Sumber untuk{" "}
+                <strong className="font-semibold text-[#1F1F1F]">{context.entity.name}</strong>.
+                Unggah nota atau klik{" "}
+                <strong className="font-semibold text-[#1F1F1F]">Muat Sampel Nota &amp; Mutasi BCA</strong>.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#DADCE0]">
+                {documents.map((doc) => {
+                  const ex = doc.extractedData;
+                  const isBank = doc.documentType === "BANK_STATEMENT";
+                  const isExpanded = Boolean(expandedDocs[doc.id]);
+                  const confidencePct = ex ? Math.round(ex.overallConfidence * 100) : null;
+                  const isLowConfidence = ex !== null && ex.overallConfidence < 0.75;
+
+                  return (
+                    <article key={doc.id} data-testid="document-row" className="flex flex-col gap-3 py-4 first:pt-1 last:pb-1">
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          {isBank ? (
+                            <FileSpreadsheet className="mt-0.5 h-5 w-5 shrink-0 text-[#137333]" aria-hidden="true" />
+                          ) : (
+                            <FileText className="mt-0.5 h-5 w-5 shrink-0 text-[#1A73E8]" aria-hidden="true" />
+                          )}
+                          <div className="flex min-w-0 flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="break-all text-[14px] font-semibold leading-5 text-[#1F1F1F]">
+                                {doc.fileName}
+                              </h3>
+                              <StatusBadge variant="neutral">{DOC_TYPE_LABELS[doc.documentType]}</StatusBadge>
+                              {doc.isSyntheticSample && <StatusBadge variant="info">Sampel Sintetis</StatusBadge>}
+                            </div>
+
+                            {!isBank && ex ? (
+                              <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-[#444746]">
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
+                                  Pemasok: <strong className="font-semibold text-[#1F1F1F]">{ex.vendor}</strong>
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
+                                  Tanggal:{" "}
+                                  <strong className="font-metric font-semibold text-[#1F1F1F] tabular-nums">
+                                    {formatDateId(ex.documentDate)}
+                                  </strong>
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
+                                  Total:{" "}
+                                  <strong className="font-metric font-semibold text-[#1F1F1F] tabular-nums">
+                                    {formatIdr(ex.totalAmount)}
+                                  </strong>
+                                </span>
+                              </div>
+                            ) : (
+                              <p className="font-metric text-[12px] leading-4 text-[#5F6368] tabular-nums">
+                                Diunggah {formatDateTimeId(doc.createdAt)} • Status: {doc.status}
+                              </p>
+                            )}
                           </div>
                         </div>
-                        <div className="rounded-lg bg-slate-50 p-3">
-                          <div className="text-[11px] font-medium text-slate-500">
-                            Tanggal Dokumen
-                          </div>
-                          <div className="mt-0.5 text-sm font-semibold text-slate-900">
-                            {formatDateId(ex.documentDate)}
-                          </div>
+
+                        <div className="flex shrink-0 flex-wrap items-center gap-2 pl-7 sm:pl-0">
+                          {isBank ? (
+                            <StatusBadge variant="success">Diimpor ke Rekonsiliasi</StatusBadge>
+                          ) : ex && confidencePct !== null ? (
+                            <StatusBadge
+                              variant={isLowConfidence ? "warning" : "success"}
+                              icon={
+                                isLowConfidence ? (
+                                  <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                                ) : (
+                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                )
+                              }
+                            >
+                              <span className="font-metric tabular-nums">
+                                {isLowConfidence ? `Perlu Cek ${confidencePct}%` : `Akurasi ${confidencePct}%`}
+                              </span>
+                            </StatusBadge>
+                          ) : (
+                            <StatusBadge variant="neutral">{doc.status}</StatusBadge>
+                          )}
+
+                          <button
+                            type="button"
+                            data-testid="document-expand-toggle"
+                            aria-expanded={isExpanded}
+                            onClick={() => toggleExpandDoc(doc.id)}
+                            className="inline-flex min-h-[44px] items-center gap-1 rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-3.5 py-1.5 text-[12px] font-medium text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
+                          >
+                            <span>{isExpanded ? "Tutup Rincian" : "Rincian OCR"}</span>
+                            {isExpanded ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+                          </button>
                         </div>
-                        <div
-                          className={`rounded-lg p-3 ${
-                            ex.lowConfidenceFields.includes("invoiceNumber")
-                              ? "border border-amber-300 bg-amber-50/70"
-                              : "bg-slate-50"
-                          }`}
-                        >
-                          <div className="text-[11px] font-medium text-slate-500">
-                            No. Nota / Faktur
+                      </div>
+
+                      {isExpanded && !isBank && ex && (
+                        <div className="mt-1 flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="rounded-lg border border-[#DADCE0] bg-[#FFFFFF] p-3">
+                              <div className="text-[11px] font-medium text-[#5F6368]">Pemasok / Vendor</div>
+                              <div className="mt-0.5 text-[13px] font-semibold text-[#1F1F1F]">{ex.vendor}</div>
+                            </div>
+                            <div className="rounded-lg border border-[#DADCE0] bg-[#FFFFFF] p-3">
+                              <div className="text-[11px] font-medium text-[#5F6368]">Tanggal Dokumen</div>
+                              <div className="font-metric mt-0.5 text-[13px] font-semibold text-[#1F1F1F] tabular-nums">
+                                {formatDateId(ex.documentDate)}
+                              </div>
+                            </div>
+                            <div
+                              className={`rounded-lg border p-3 ${
+                                ex.lowConfidenceFields.includes("invoiceNumber")
+                                  ? "border-[#F9AB00] bg-[#FEF7E0]"
+                                  : "border-[#DADCE0] bg-[#FFFFFF]"
+                              }`}
+                            >
+                              <div className="text-[11px] font-medium text-[#5F6368]">No. Nota / Faktur</div>
+                              <div className="font-metric mt-0.5 text-[13px] font-semibold text-[#1F1F1F] tabular-nums">
+                                {ex.invoiceNumber || "-"}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-[#34A853]/40 bg-[#E6F4EA] p-3">
+                              <div className="text-[11px] font-medium text-[#137333]">Total Nominal</div>
+                              <div className="font-metric mt-0.5 text-[14px] font-semibold text-[#137333] tabular-nums">
+                                {formatIdr(ex.totalAmount)}
+                              </div>
+                              {ex.taxAmount > 0 && (
+                                <div className="font-metric text-[11px] text-[#137333] tabular-nums">
+                                  Termasuk PPN {formatIdr(ex.taxAmount)}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <div className="mt-0.5 text-sm font-semibold text-slate-900">
-                            {ex.invoiceNumber || "-"}
-                          </div>
-                        </div>
-                        <div className="rounded-lg bg-emerald-50/70 p-3">
-                          <div className="text-[11px] font-medium text-emerald-800">
-                            Total Nominal
-                          </div>
-                          <div className="mt-0.5 text-sm font-bold text-emerald-900">
-                            {formatIdr(ex.totalAmount)}
-                          </div>
-                          {ex.taxAmount > 0 && (
-                            <div className="text-[11px] text-emerald-700">
-                              Termasuk PPN {formatIdr(ex.taxAmount)}
+
+                          {ex.lineItems.length > 0 && (
+                            <div className="overflow-x-auto rounded-lg border border-[#DADCE0] bg-[#FFFFFF]">
+                              <table className="w-full text-left text-[12px]">
+                                <thead className="border-b border-[#DADCE0] bg-[#F1F3F4] text-[#444746]">
+                                  <tr>
+                                    <th className="px-3 py-2 font-medium">Rincian Item</th>
+                                    <th className="px-3 py-2 text-right font-medium">Qty</th>
+                                    <th className="px-3 py-2 text-right font-medium">Jumlah</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#DADCE0]/70">
+                                  {ex.lineItems.map((item, idx) => (
+                                    <tr key={`${item.name}-${item.amount}-${idx}`}>
+                                      <td className="px-3 py-2 text-[#1F1F1F]">{item.name}</td>
+                                      <td className="font-metric px-3 py-2 text-right text-[#444746] tabular-nums">{item.quantity}</td>
+                                      <td className="font-metric px-3 py-2 text-right font-medium text-[#1F1F1F] tabular-nums">
+                                        {formatIdr(item.amount)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
                             </div>
                           )}
-                        </div>
-                      </div>
 
-                      {ex.lineItems.length > 0 && (
-                        <div className="overflow-x-auto rounded-lg border border-slate-200">
-                          <table className="w-full text-left text-xs">
-                            <thead className="bg-slate-50 text-slate-600">
-                              <tr>
-                                <th className="px-3 py-2 font-medium">
-                                  Rincian Item
-                                </th>
-                                <th className="px-3 py-2 text-right font-medium">
-                                  Qty
-                                </th>
-                                <th className="px-3 py-2 text-right font-medium">
-                                  Jumlah
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {ex.lineItems.map((item, idx) => (
-                                <tr key={`${item.name}-${item.amount}-${idx}`}>
-                                  <td className="px-3 py-2 text-slate-800">
-                                    {item.name}
-                                  </td>
-                                  <td className="px-3 py-2 text-right text-slate-600">
-                                    {item.quantity}
-                                  </td>
-                                  <td className="px-3 py-2 text-right font-medium text-slate-900">
-                                    {formatIdr(item.amount)}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          {ex.taxHints.length > 0 && (
+                            <div className="rounded-lg border border-[#0B57D0]/20 bg-[#E8F0FE] px-3.5 py-2.5 text-[12px] leading-4 text-[#0B57D0]">
+                              <strong className="font-semibold">Indikasi Pajak:</strong> {ex.taxHints.join(" • ")}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-metric text-[11px] font-semibold text-[#444746] tabular-nums">
+                              Skor Keyakinan ({confidencePct}%):
+                            </span>
+                            {Object.entries(ex.fieldConfidences).map(([field, score]) => (
+                              <ConfidenceBadge key={field} label={FIELD_LABELS[field] ?? field} score={score} />
+                            ))}
+                          </div>
+
+                          {ex.notes && <p className="text-[12px] leading-4 text-[#444746]">{ex.notes}</p>}
+
+                          <p className="font-metric text-[11px] leading-4 text-[#5F6368] tabular-nums">
+                            Diunggah {formatDateTimeId(doc.createdAt)} oleh {doc.createdBy} • Penyimpanan: {doc.storageBackend}
+                          </p>
+
+                          <div className="flex flex-col gap-2 border-t border-[#DADCE0] pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+                            <button
+                              type="button"
+                              disabled={busyDocId === doc.id}
+                              onClick={() => handleDraftJournal(doc.id, false)}
+                              className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#747775] bg-[#FFFFFF] px-4 py-2 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 sm:min-h-[40px]"
+                            >
+                              Buat Draf Jurnal
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyDocId === doc.id}
+                              onClick={() => handleDraftJournal(doc.id, true)}
+                              className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] px-4 py-2 text-[13px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:opacity-60 sm:min-h-[40px]"
+                            >
+                              {busyDocId === doc.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <Send className="h-3.5 w-3.5" aria-hidden="true" />}
+                              <span>Ajukan ke Gerbang Persetujuan</span>
+                            </button>
+                          </div>
                         </div>
                       )}
 
-                      {ex.taxHints.length > 0 && (
-                        <div className="rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
-                          <strong>Indikasi Pajak:</strong>{" "}
-                          {ex.taxHints.join(" • ")}
+                      {isExpanded && isBank && (
+                        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] px-4 py-3 text-[12px] text-[#444746]">
+                          <span>
+                            File Mutasi Bank telah diproses ke daftar{" "}
+                            <strong className="font-semibold text-[#1F1F1F]">Mutasi Bank</strong> ({doc.storageBackend}).
+                          </span>
+                          <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 font-semibold text-[#0B57D0] hover:underline">
+                            <span>Buka Rekonsiliasi Bank</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
                         </div>
                       )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[11px] font-semibold text-slate-600">
-                          Skor Keyakinan ({Math.round(ex.overallConfidence * 100)}%):
-                        </span>
-                        {Object.entries(ex.fieldConfidences).map(
-                          ([field, score]) => (
-                            <ConfidenceBadge
-                              key={field}
-                              label={FIELD_LABELS[field] ?? field}
-                              score={score}
-                            />
-                          ),
-                        )}
-                      </div>
-
-                      {ex.notes && (
-                        <p className="text-xs text-slate-600">{ex.notes}</p>
-                      )}
-                    </div>
-                  )}
-
-                  {isBank && (
-                    <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-600">
-                      <span>
-                        File Mutasi Bank telah diproses ke tabel{" "}
-                        <strong>Mutasi Bank</strong>.
-                      </span>
-                      <Link
-                        href="/rekonsiliasi-anomali"
-                        className="font-semibold text-emerald-700 hover:underline"
-                      >
-                        Buka Rekonsiliasi Bank →
-                      </Link>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </section>
+        <div className={mobileTab === "agen" ? "flex min-w-0 flex-col" : "hidden min-w-0 flex-col lg:flex"}>
+          <AgentPanel
+            entityId={activeEntityId}
+            entityName={context.entity.name}
+            onRunFinished={async () => {
+              await Promise.all([fetchDocuments(), refreshContext()]);
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }

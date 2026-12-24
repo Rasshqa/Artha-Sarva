@@ -5,15 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
-  Bot,
   CheckCircle2,
   Clock,
+  FileText,
   Loader2,
+  MessageSquare,
   Play,
   Send,
   ShieldCheck,
-  Terminal,
 } from "lucide-react";
+import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateTimeId } from "@/lib/format";
 import type {
   AgentRun,
@@ -32,30 +33,30 @@ interface LiveStep {
 }
 
 const COMMAND_CHIPS = [
-  "Proses semua nota, rekonsiliasi BCA, deteksi Anomali, buat Draf Jurnal & ajukan ke Gerbang Persetujuan.",
-  "Hitung Ringkasan Pajak awal dan cari sitasi regulasi PP 55/2022.",
-  "Ajukan Tutup Buku Desember 2026 ke Gerbang Persetujuan.",
+  "Proses semua nota, rekonsiliasi BCA, deteksi Anomali & buat Draf Jurnal.",
+  "Hitung Ringkasan Pajak PP 55/2022 dan cari sitasi regulasi.",
+  "Ajukan Tutup Buku periode aktif ke Gerbang Persetujuan.",
 ];
 
 const RUN_STATUS_META: Record<
   AgentRun["status"],
-  { label: string; className: string }
+  { label: string; variant: StatusBadgeVariant }
 > = {
   RUNNING: {
     label: "Sedang Berjalan",
-    className: "border-sky-200 bg-sky-50 text-sky-800",
+    variant: "info",
   },
   AWAITING_APPROVAL: {
     label: "Menunggu Gerbang Persetujuan",
-    className: "border-amber-300 bg-amber-50 text-amber-900",
+    variant: "warning",
   },
   COMPLETED: {
     label: "Selesai",
-    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    variant: "success",
   },
   FAILED: {
     label: "Gagal",
-    className: "border-rose-200 bg-rose-50 text-rose-800",
+    variant: "error",
   },
 };
 
@@ -74,7 +75,6 @@ export function AgentPanel({
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
-  // Live streaming state for active execution
   const [liveMode, setLiveMode] = useState<"LIVE" | "STUB" | null>(null);
   const [liveInstruction, setLiveInstruction] = useState<string>("");
   const [livePlan, setLivePlan] = useState<string[]>([]);
@@ -148,7 +148,7 @@ export function AgentPanel({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let completedRun: AgentRun | null = null;
+      const completedRunRef: { current: AgentRun | null } = { current: null };
 
       const processLine = (rawLine: string) => {
         const line = rawLine.trim();
@@ -168,7 +168,7 @@ export function AgentPanel({
               toolName: event.toolName,
               toolCategory: event.toolCategory,
               status: "RUNNING",
-              outcomeSummary: "Menjalankan tool...",
+              outcomeSummary: "Menjalankan langkah...",
               durationMs: 0,
             },
           ]);
@@ -191,7 +191,7 @@ export function AgentPanel({
         } else if (event.type === "approval_pause") {
           setLiveApprovalIds(event.pendingApprovalIds);
         } else if (event.type === "run_completed") {
-          completedRun = event.run;
+          completedRunRef.current = event.run;
           setLiveSummary(event.run.summary);
           setLiveApprovalIds(event.run.pendingApprovalIds);
           setSelectedRunId(event.run.id);
@@ -219,10 +219,11 @@ export function AgentPanel({
         }
       }
 
-      if (completedRun) {
+      const finishedRun = completedRunRef.current;
+      if (finishedRun) {
         setRuns((prev) => [
-          completedRun!,
-          ...prev.filter((r) => r.id !== completedRun!.id),
+          finishedRun,
+          ...prev.filter((r) => r.id !== finishedRun.id),
         ]);
       } else {
         await fetchRuns();
@@ -237,12 +238,16 @@ export function AgentPanel({
     }
   };
 
-  const handleCommandSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCommand = () => {
     const trimmed = command.trim();
     if (!trimmed || running) return;
     void executeAgent("COMMAND_BAR", trimmed);
     setCommand("");
+  };
+
+  const handleCommandSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitCommand();
   };
 
   const activeRun =
@@ -278,257 +283,331 @@ export function AgentPanel({
   return (
     <section
       data-testid="agent-panel"
-      className="rounded-xl border border-emerald-200 bg-white p-5 shadow-xs"
+      aria-labelledby="agen-pembukuan-title"
+      className="flex flex-col overflow-hidden rounded-2xl border border-[#DADCE0] bg-[#FFFFFF]"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Bot className="h-5 w-5 text-emerald-700" />
-            <h2 className="text-base font-bold text-slate-900">
-              Agen Pembukuan Otonom (HITL)
-            </h2>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-              10 Tool Otonom • 4 Gerbang HITL
-            </span>
+      {/* Google Blue Top Accent Bar */}
+      <div className="h-1 w-full bg-[#1A73E8]" aria-hidden="true" />
+
+      <div className="flex flex-col gap-5 p-5 lg:p-6">
+        {/* Agent Header */}
+        <div className="flex items-start gap-3">
+          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#D3E3FD]/70 text-[#0B57D0]">
+            <FileText className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2
+                id="agen-pembukuan-title"
+                className="text-[16px] font-semibold leading-6 text-[#1F1F1F]"
+              >
+                Agen Pembukuan
+              </h2>
+              <StatusBadge variant="info">
+                10 Tool Otonom • 4 Gerbang HITL
+              </StatusBadge>
+            </div>
+            <p className="text-[13px] leading-[18px] text-[#444746]">
+              Orkestrator pembukuan untuk{" "}
+              <strong className="font-semibold text-[#1F1F1F]">
+                {entityName}
+              </strong>
+              . Agen Pembukuan merapikan dokumen menjadi draf dan selalu meminta
+              persetujuan Anda di Gerbang Persetujuan sebelum memposting.
+            </p>
           </div>
-          <p className="mt-1 text-xs text-slate-600">
-            Satu orkestrator terpadu untuk{" "}
-            <strong className="text-slate-800">{entityName}</strong>. Setiap
-            tindakan berisiko (posting Buku Besar, Jurnal Koreksi, Tutup Buku,
-            finalisasi pajak) wajib berhenti di{" "}
-            <strong>Gerbang Persetujuan</strong>.
-          </p>
         </div>
 
-        <button
-          type="button"
-          data-testid="run-agent-workflow-button"
-          disabled={running}
-          onClick={() => void executeAgent("WORKFLOW", "")}
-          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
-        >
-          {running ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Play className="h-4 w-4" />
-          )}
-          Jalankan Agen Pembukuan
-        </button>
-      </div>
-
-      {/* Bahasa Indonesia Agent Command Bar */}
-      <form onSubmit={handleCommandSubmit} className="mt-4 space-y-2.5">
-        <label
-          htmlFor="agent-command-input"
-          className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"
-        >
-          <Terminal className="h-3.5 w-3.5 text-emerald-700" />
-          Command Bar Agen (Bahasa Indonesia)
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            id="agent-command-input"
-            data-testid="agent-command-input"
-            type="text"
-            value={command}
-            onChange={(e) => setCommand(e.target.value)}
-            disabled={running}
-            placeholder="Contoh: Proses semua nota, rekonsiliasi BCA, deteksi Anomali, dan ajukan Draf Jurnal..."
-            className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
-          />
+        {/* One-Click Workflow Button */}
+        <div>
           <button
-            type="submit"
-            data-testid="agent-command-submit"
-            disabled={running || !command.trim()}
-            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50"
+            type="button"
+            data-testid="run-agent-workflow-button"
+            disabled={running}
+            onClick={() => void executeAgent("WORKFLOW", "")}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-[#1A73E8] px-6 py-2.5 text-[14px] font-medium leading-5 text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:opacity-60"
           >
-            <Send className="h-3.5 w-3.5" />
-            Kirim Instruksi
+            {running ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Play className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {running ? "Agen Pembukuan Sedang Bekerja..." : "Jalankan Alur Agen"}
+            </span>
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {COMMAND_CHIPS.map((chip) => (
-            <button
-              key={chip}
-              type="button"
+        {/* Plain-Indonesian Command Bar */}
+        <form onSubmit={handleCommandSubmit} className="flex flex-col gap-2.5">
+          <label
+            htmlFor="agent-command-input"
+            className="inline-flex items-center gap-1.5 text-[12px] font-medium leading-4 text-[#444746]"
+          >
+            <MessageSquare
+              className="h-3.5 w-3.5 text-[#0B57D0]"
+              aria-hidden="true"
+            />
+            <span>Instruksi untuk Agen Pembukuan (Bahasa Indonesia)</span>
+          </label>
+
+          <div className="flex items-end gap-2 rounded-xl border border-[#747775] bg-[#FFFFFF] p-3 transition-colors duration-150 ease-out focus-within:border-[#1A73E8] focus-within:ring-2 focus-within:ring-[#1A73E8]/25">
+            <textarea
+              id="agent-command-input"
+              data-testid="agent-command-input"
+              rows={2}
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  submitCommand();
+                }
+              }}
               disabled={running}
-              onClick={() => setCommand(chip)}
-              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-[11px] font-medium text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-900 disabled:opacity-50"
+              placeholder="Tulis instruksi sederhana, misalnya: Proses nota dan buat Draf Jurnal..."
+              className="w-full resize-none border-0 bg-transparent p-0 text-[14px] leading-5 text-[#1F1F1F] placeholder:text-[#5F6368] focus:outline-none focus:ring-0 disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              data-testid="agent-command-submit"
+              disabled={running || !command.trim()}
+              aria-label="Kirim instruksi ke Agen Pembukuan"
+              className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1A73E8] text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:bg-[#F1F3F4] disabled:text-[#5F6368] lg:h-10 lg:w-10"
             >
-              {chip}
+              <Send className="h-4 w-4" aria-hidden="true" />
             </button>
-          ))}
-        </div>
-      </form>
+          </div>
 
-      {errorMsg && (
-        <div
-          role="alert"
-          className="mt-4 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
+          <div className="flex flex-wrap gap-2">
+            {COMMAND_CHIPS.map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                disabled={running}
+                onClick={() => setCommand(chip)}
+                className="inline-flex min-h-[40px] items-center rounded-full border border-[#DADCE0] bg-[#F1F3F4] px-3.5 py-1.5 text-left text-[12px] font-medium leading-4 text-[#1F1F1F] transition-colors duration-150 ease-out hover:border-[#BDC1C6] hover:bg-[#D3E3FD]/50 hover:text-[#041E49] disabled:opacity-50"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+        </form>
 
-      {/* Live Execution Trace Panel */}
-      {(running || activeRun) && (
-        <div
-          data-testid="agent-trace-panel"
-          className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">
-                  Jejak Eksekusi Agen Pembukuan
-                </h3>
-                {displayStatus && (
-                  <span
-                    data-testid="agent-run-status"
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${RUN_STATUS_META[displayStatus].className}`}
-                  >
-                    {RUN_STATUS_META[displayStatus].label}
-                  </span>
-                )}
-                {displayAdapter && (
-                  <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-medium text-slate-700">
-                    {displayAdapter === "LIVE"
-                      ? "Gemini 2.5 Flash Live"
-                      : "Stub Deterministik"}
-                  </span>
+        {errorMsg && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6] px-3.5 py-2.5 text-[13px] leading-[18px] text-[#B3261E]"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {/* Calm Light-Mode Checklist Execution Trace */}
+        {(running || activeRun) && (
+          <div
+            data-testid="agent-trace-panel"
+            className="flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DADCE0] pb-3">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-[14px] font-semibold leading-5 text-[#1F1F1F]">
+                    Status Proses Agen Pembukuan
+                  </h3>
+                  {displayStatus && (
+                    <StatusBadge
+                      testId="agent-run-status"
+                      variant={RUN_STATUS_META[displayStatus].variant}
+                      dot
+                    >
+                      {RUN_STATUS_META[displayStatus].label}
+                    </StatusBadge>
+                  )}
+                  {displayAdapter && (
+                    <StatusBadge variant="neutral">
+                      {displayAdapter === "LIVE"
+                        ? "Gemini 2.5 Flash Live"
+                        : "Stub Deterministik"}
+                    </StatusBadge>
+                  )}
+                </div>
+                {displayInstruction && (
+                  <p className="text-[12px] leading-4 text-[#444746]">
+                    {displayInstruction}
+                  </p>
                 )}
               </div>
-              {displayInstruction && (
-                <p className="text-xs text-slate-600">{displayInstruction}</p>
+
+              {runs.length > 1 && !running && (
+                <div className="w-full sm:w-auto">
+                  <label htmlFor="agent-run-history" className="sr-only">
+                    Pilih riwayat eksekusi Agen Pembukuan
+                  </label>
+                  <select
+                    id="agent-run-history"
+                    aria-label="Pilih riwayat eksekusi Agen Pembukuan"
+                    value={selectedRunId ?? ""}
+                    onChange={(e) => setSelectedRunId(e.target.value)}
+                    className="min-h-[40px] w-full rounded-lg border border-[#747775] bg-[#FFFFFF] px-3 py-1.5 text-[12px] font-medium text-[#1F1F1F] focus:border-[#1A73E8] focus:outline-none sm:w-auto"
+                  >
+                    {runs.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {formatDateTimeId(r.startedAt)} •{" "}
+                        {r.triggerMode === "WORKFLOW"
+                          ? "Alur Lengkap"
+                          : "Instruksi"}{" "}
+                        ({r.toolCalls.length} langkah)
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
 
-            {runs.length > 1 && !running && (
-              <select
-                aria-label="Pilih riwayat eksekusi Agen Pembukuan"
-                value={selectedRunId ?? ""}
-                onChange={(e) => setSelectedRunId(e.target.value)}
-                className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
-              >
-                {runs.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {formatDateTimeId(r.startedAt)} •{" "}
-                    {r.triggerMode === "WORKFLOW" ? "Workflow" : "Command Bar"}{" "}
-                    ({r.toolCalls.length} tool)
-                  </option>
-                ))}
-              </select>
+            {displayPlan.length > 0 && (
+              <div className="rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
+                  Rencana Kerja Agen Pembukuan
+                </p>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-[13px] leading-[18px] text-[#444746]">
+                  {displayPlan.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              </div>
             )}
-          </div>
 
-          {displayPlan.length > 0 && (
-            <div className="rounded-lg border border-slate-200 bg-white p-3">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Dekomposisi Tugas
-              </p>
-              <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-xs text-slate-700">
-                {displayPlan.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-            </div>
-          )}
-
-          {displaySteps.length > 0 && (
-            <ol className="space-y-2">
-              {displaySteps.map((step) => {
-                const isHitl = step.toolCategory === "HITL_GATED";
-                return (
-                  <li
-                    key={`${step.stepIndex}-${step.toolName}`}
-                    data-testid="agent-trace-step"
-                    className={`rounded-lg border bg-white px-3.5 py-2.5 text-xs ${
-                      isHitl ? "border-amber-300" : "border-slate-200"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-slate-400">
-                          #{step.stepIndex}
-                        </span>
-                        {step.status === "RUNNING" ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-600" />
-                        ) : step.status === "SUCCESS" ? (
-                          <CheckCircle2
-                            className={`h-3.5 w-3.5 ${
-                              isHitl ? "text-amber-600" : "text-emerald-600"
+            {displaySteps.length > 0 && (
+              <ol className="flex flex-col gap-2.5">
+                {displaySteps.map((step) => {
+                  const isHitl = step.toolCategory === "HITL_GATED";
+                  return (
+                    <li
+                      key={`${step.stepIndex}-${step.toolName}`}
+                      data-testid="agent-trace-step"
+                      className={`rounded-xl border bg-[#FFFFFF] px-3.5 py-3 ${
+                        isHitl
+                          ? "border-[#F9AB00]/70"
+                          : "border-[#DADCE0]"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-metric text-[12px] font-medium text-[#5F6368] tabular-nums">
+                            #{step.stepIndex}
+                          </span>
+                          {step.status === "RUNNING" ? (
+                            <Loader2
+                              className="h-4 w-4 shrink-0 animate-spin text-[#1A73E8]"
+                              aria-hidden="true"
+                            />
+                          ) : step.status === "SUCCESS" ? (
+                            <CheckCircle2
+                              className={`h-4 w-4 shrink-0 ${
+                                isHitl ? "text-[#8A4F00]" : "text-[#137333]"
+                              }`}
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <AlertTriangle
+                              className="h-4 w-4 shrink-0 text-[#C5221F]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold leading-4 ${
+                              isHitl
+                                ? "bg-[#FEF7E0] text-[#8A4F00]"
+                                : "bg-[#E6F4EA] text-[#137333]"
                             }`}
-                          />
-                        ) : (
-                          <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
-                        )}
-                        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-slate-900">
-                          {step.toolName}
-                        </code>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            isHitl
-                              ? "bg-amber-100 text-amber-900"
-                              : "bg-emerald-50 text-emerald-800"
-                          }`}
-                        >
-                          {isHitl ? "GERBANG HITL" : "OTONOM"}
-                        </span>
-                      </div>
-                      {step.status !== "RUNNING" && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 tabular-nums">
-                          <Clock className="h-3 w-3" />
-                          {step.durationMs} ms
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1 pl-6 text-slate-700">
-                      {step.outcomeSummary}
-                    </p>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+                          >
+                            {isHitl ? "GERBANG HITL" : "OTONOM"}
+                          </span>
+                          <code className="font-metric rounded-md bg-[#F1F3F4] px-2 py-0.5 text-[11px] font-medium text-[#444746]">
+                            {step.toolName}
+                          </code>
+                        </div>
 
-          {displayApprovalIds.length > 0 && (
-            <div
-              data-testid="agent-approval-pause"
-              className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="flex items-start gap-2.5 text-xs text-amber-950">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        {step.status !== "RUNNING" && (
+                          <span className="font-metric inline-flex items-center gap-1 text-[12px] text-[#5F6368] tabular-nums">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {step.durationMs} ms
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1.5 pl-6 text-[13px] leading-[18px] text-[#1F1F1F]">
+                        {step.outcomeSummary}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            {/* Prominent Amber HITL Pause Card */}
+            {displayApprovalIds.length > 0 && (
+              <div
+                data-testid="agent-approval-pause"
+                className="flex flex-col gap-3 rounded-xl border border-[#F9AB00]/50 border-l-4 border-l-[#F9AB00] bg-[#FEF7E0] p-4"
+              >
+                <div className="flex items-start gap-2.5 text-[#8A4F00]">
+                  <ShieldCheck
+                    className="mt-0.5 h-5 w-5 shrink-0 text-[#8A4F00]"
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-col gap-1">
+                    <h4 className="text-[14px] font-semibold leading-5 text-[#8A4F00]">
+                      Perlu Persetujuan Anda
+                    </h4>
+                    <p className="text-[13px] leading-[18px] text-[#8A4F00]">
+                      {displayApprovalIds.length} pengajuan berstatus{" "}
+                      <strong className="font-semibold">PENDING</strong> berhenti
+                      di Gerbang Persetujuan. Buku Besar, Periode Akuntansi, dan
+                      status final pajak belum berubah sebelum Anda menyetujuinya.
+                    </p>
+                  </div>
+                </div>
+
                 <div>
-                  <p className="font-semibold">
-                    Eksekusi berhenti di Gerbang Persetujuan
-                  </p>
-                  <p className="mt-0.5 text-amber-900">
-                    {displayApprovalIds.length} pengajuan berstatus{" "}
-                    <strong>PENDING</strong> menunggu keputusan akuntan. Buku
-                    Besar, Periode Akuntansi, dan status final pajak belum
-                    berubah.
-                  </p>
+                  <Link
+                    href="/gerbang-persetujuan"
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#F9AB00] bg-[#FFFFFF] px-5 py-2 text-[14px] font-medium leading-5 text-[#8A4F00] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] sm:min-h-[40px] sm:w-auto"
+                  >
+                    <span>Buka Gerbang Persetujuan</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
                 </div>
               </div>
-              <Link
-                href="/gerbang-persetujuan"
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800"
-              >
-                Tinjau Gerbang Persetujuan
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </div>
-          )}
+            )}
 
-          {displaySummary && !running && (
-            <p className="text-xs font-medium text-slate-700">
-              {displaySummary}
-            </p>
-          )}
-        </div>
-      )}
+            {displaySummary && !running && (
+              <p className="text-[13px] font-medium leading-[18px] text-[#444746]">
+                {displaySummary}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Compact Last Run Metadata Row */}
+        {activeRun && !running && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#DADCE0] pt-3">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[12px] font-medium leading-4 text-[#5F6368]">
+                Riwayat Proses Terakhir
+              </span>
+              <span className="font-metric text-[12px] leading-4 text-[#1F1F1F] tabular-nums">
+                {formatDateTimeId(activeRun.startedAt)}
+              </span>
+            </div>
+            <StatusBadge variant={RUN_STATUS_META[activeRun.status].variant}>
+              {RUN_STATUS_META[activeRun.status].label}
+            </StatusBadge>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
