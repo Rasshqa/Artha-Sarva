@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,7 +21,9 @@ import {
 } from "lucide-react";
 import { AgentPanel } from "@/components/agent-panel";
 import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { ShimmerSkeleton, SPRING_GENTLE } from "@/components/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
 import type { SourceDocument, SourceDocumentType } from "@/types/domain";
@@ -67,6 +70,7 @@ function ConfidenceBadge({ label, score }: { label: string; score: number }) {
 export default function DokumenAgenPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
   const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -502,8 +506,13 @@ export default function DokumenAgenPage() {
             </div>
 
             {!hasLoaded && loading ? (
-              <div className="rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#5F6368]">
-                Memuat daftar Dokumen Sumber...
+              <div className="flex flex-col gap-3" role="status" aria-label="Memuat daftar Dokumen Sumber...">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="flex flex-col gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+                    <ShimmerSkeleton className="h-4 w-56 max-w-full" />
+                    <ShimmerSkeleton className="h-3.5 w-80 max-w-full" />
+                  </div>
+                ))}
               </div>
             ) : documents.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#BDC1C6] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#444746]">
@@ -601,8 +610,16 @@ export default function DokumenAgenPage() {
                         </div>
                       </div>
 
-                      {isExpanded && !isBank && ex && (
-                        <div className="mt-1 flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+                      <AnimatePresence initial={false}>
+                        {isExpanded && !isBank && ex && (
+                          <motion.div
+                            key="ocr-detail"
+                            initial={prefersReducedMotion ? false : { opacity: 0.01, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                            transition={SPRING_GENTLE}
+                            className="mt-1 flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4"
+                          >
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="rounded-lg border border-[#DADCE0] bg-[#FFFFFF] p-3">
                               <div className="text-[11px] font-medium text-[#5F6368]">Pemasok / Vendor</div>
@@ -704,8 +721,9 @@ export default function DokumenAgenPage() {
                               <span>Ajukan ke Gerbang Persetujuan</span>
                             </button>
                           </div>
-                        </div>
-                      )}
+                        </motion.div>
+                        )}
+                      </AnimatePresence>
 
                       {isExpanded && isBank && (
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] px-4 py-3 text-[12px] text-[#444746]">

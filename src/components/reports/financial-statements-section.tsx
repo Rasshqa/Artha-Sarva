@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, FileBarChart2, Scale } from "lucide-react";
+import { AnimatedRupiah, ShimmerSkeleton } from "@/components/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatIdr } from "@/lib/format";
 import type { FinancialStatementLine, FinancialStatements } from "@/types/domain";
@@ -87,8 +88,12 @@ export function FinancialStatementsSection({
             </div>
 
             {loading || !statements ? (
-              <div className="p-6 text-[13px] text-[#5F6368]">
-                Menghitung Laporan Laba Rugi...
+              <div className="flex flex-col gap-3 p-6" role="status" aria-label="Menghitung Laporan Laba Rugi...">
+                <ShimmerSkeleton className="h-4 w-28" />
+                <ShimmerSkeleton className="h-5 w-full" />
+                <ShimmerSkeleton className="h-5 w-4/5" />
+                <ShimmerSkeleton className="mt-2 h-4 w-24" />
+                <ShimmerSkeleton className="h-5 w-full" />
               </div>
             ) : (
               <div className="divide-y divide-[#DADCE0]">
@@ -103,11 +108,11 @@ export function FinancialStatementsSection({
                   />
                   <div className="mt-3 flex items-center justify-between border-t border-[#DADCE0]/70 pt-2.5 text-[13px] font-semibold text-[#1F1F1F]">
                     <span>Total Pendapatan</span>
-                    <span
-                      className="font-metric tabular-nums whitespace-nowrap"
-                      data-testid="total-revenue-value"
-                    >
-                      {formatIdr(statements.incomeStatement.totalRevenue)}
+                    <span className="font-metric tabular-nums whitespace-nowrap">
+                      <AnimatedRupiah
+                        value={statements.incomeStatement.totalRevenue}
+                        testId="total-revenue-value"
+                      />
                     </span>
                   </div>
                 </div>
@@ -123,11 +128,11 @@ export function FinancialStatementsSection({
                   />
                   <div className="mt-3 flex items-center justify-between border-t border-[#DADCE0]/70 pt-2.5 text-[13px] font-semibold text-[#1F1F1F]">
                     <span>Total Beban</span>
-                    <span
-                      className="font-metric tabular-nums whitespace-nowrap"
-                      data-testid="total-expenses-value"
-                    >
-                      {formatIdr(statements.incomeStatement.totalExpenses)}
+                    <span className="font-metric tabular-nums whitespace-nowrap">
+                      <AnimatedRupiah
+                        value={statements.incomeStatement.totalExpenses}
+                        testId="total-expenses-value"
+                      />
                     </span>
                   </div>
                 </div>
@@ -141,14 +146,16 @@ export function FinancialStatementsSection({
                 Laba (Rugi) Bersih Periode Berjalan
               </span>
               <span
-                data-testid="net-income-value"
                 className={`font-metric text-[18px] font-semibold leading-6 tabular-nums whitespace-nowrap ${
                   statements.incomeStatement.netIncome < 0
                     ? "text-[#B3261E]"
                     : "text-[#137333]"
                 }`}
               >
-                {formatIdr(statements.incomeStatement.netIncome)}
+                <AnimatedRupiah
+                  value={statements.incomeStatement.netIncome}
+                  testId="net-income-value"
+                />
               </span>
             </div>
           )}
@@ -202,8 +209,12 @@ export function FinancialStatementsSection({
             </div>
 
             {loading || !statements ? (
-              <div className="p-6 text-[13px] text-[#5F6368]">
-                Menghitung Laporan Posisi Keuangan (Neraca)...
+              <div className="flex flex-col gap-3 p-6" role="status" aria-label="Menghitung Laporan Posisi Keuangan (Neraca)...">
+                <ShimmerSkeleton className="h-4 w-24" />
+                <ShimmerSkeleton className="h-5 w-full" />
+                <ShimmerSkeleton className="h-5 w-4/5" />
+                <ShimmerSkeleton className="mt-2 h-4 w-28" />
+                <ShimmerSkeleton className="h-5 w-full" />
               </div>
             ) : (
               <div className="divide-y divide-[#DADCE0]">
@@ -218,11 +229,11 @@ export function FinancialStatementsSection({
                   />
                   <div className="mt-3 flex items-center justify-between border-t border-[#DADCE0]/70 pt-2.5 text-[13px] font-semibold text-[#1F1F1F]">
                     <span>Total Aset</span>
-                    <span
-                      className="font-metric tabular-nums whitespace-nowrap"
-                      data-testid="total-assets-value"
-                    >
-                      {formatIdr(statements.balanceSheet.totalAssets)}
+                    <span className="font-metric tabular-nums whitespace-nowrap">
+                      <AnimatedRupiah
+                        value={statements.balanceSheet.totalAssets}
+                        testId="total-assets-value"
+                      />
                     </span>
                   </div>
                 </div>
@@ -238,11 +249,11 @@ export function FinancialStatementsSection({
                   />
                   <div className="mt-3 flex items-center justify-between border-t border-[#DADCE0]/70 pt-2.5 text-[13px] font-semibold text-[#1F1F1F]">
                     <span>Total Liabilitas</span>
-                    <span
-                      className="font-metric tabular-nums whitespace-nowrap"
-                      data-testid="total-liabilities-value"
-                    >
-                      {formatIdr(statements.balanceSheet.totalLiabilities)}
+                    <span className="font-metric tabular-nums whitespace-nowrap">
+                      <AnimatedRupiah
+                        value={statements.balanceSheet.totalLiabilities}
+                        testId="total-liabilities-value"
+                      />
                     </span>
                   </div>
                 </div>
@@ -270,11 +281,11 @@ export function FinancialStatementsSection({
                   </div>
                   <div className="mt-3 flex items-center justify-between border-t border-[#DADCE0]/70 pt-2.5 text-[13px] font-semibold text-[#1F1F1F]">
                     <span>Total Ekuitas</span>
-                    <span
-                      className="font-metric tabular-nums whitespace-nowrap"
-                      data-testid="total-equity-value"
-                    >
-                      {formatIdr(statements.balanceSheet.totalEquity)}
+                    <span className="font-metric tabular-nums whitespace-nowrap">
+                      <AnimatedRupiah
+                        value={statements.balanceSheet.totalEquity}
+                        testId="total-equity-value"
+                      />
                     </span>
                   </div>
                 </div>
@@ -287,11 +298,11 @@ export function FinancialStatementsSection({
               <span className="text-[14px] font-semibold text-[#1F1F1F]">
                 Total Liabilitas + Ekuitas
               </span>
-              <span
-                className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums whitespace-nowrap"
-                data-testid="total-liabilities-equity-value"
-              >
-                {formatIdr(statements.balanceSheet.totalLiabilitiesAndEquity)}
+              <span className="font-metric text-[18px] font-semibold leading-6 text-[#1F1F1F] tabular-nums whitespace-nowrap">
+                <AnimatedRupiah
+                  value={statements.balanceSheet.totalLiabilitiesAndEquity}
+                  testId="total-liabilities-equity-value"
+                />
               </span>
             </div>
           )}

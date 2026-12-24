@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import {
   BookOpen,
   CheckCircle2,
@@ -23,9 +24,11 @@ import {
 } from "lucide-react";
 import { useEntityWorkspace } from "./entity-context";
 import { ArvaCompanion } from "./arva";
+import { usePrefersReducedMotion } from "./arva/use-arva-motion";
 import { AgentChatDrawer } from "./chat";
 import { CreateEntityModal } from "./create-entity-modal";
 import { MobileEntitySheet } from "./mobile-entity-sheet";
+import { SPRING_SNAPPY } from "./motion/primitives";
 import { ArthaSarvaLogo } from "./ui/artha-sarva-logo";
 import { StatusBadge } from "./ui/status-badge";
 
@@ -103,6 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [demoPopoverOpen, setDemoPopoverOpen] = useState(false);
   const [mobileOverflowOpen, setMobileOverflowOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   const isPublicRoute =
     pathname === "/" || pathname === "/masuk" || pathname === "/daftar";
@@ -567,22 +571,29 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Global Notice Bar */}
-      {notice && (
-        <div
-          role="status"
-          data-testid="workspace-notice"
-          className="relative z-20 flex items-center justify-between gap-4 border-b border-[#DADCE0] bg-[#E6F4EA] px-4 py-2.5 text-[13px] font-medium text-[#137333] lg:px-8"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={clearNotice}
-            className="shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-[#137333] hover:bg-[#137333]/10"
+      <AnimatePresence initial={false}>
+        {notice && (
+          <motion.div
+            key="workspace-notice"
+            role="status"
+            data-testid="workspace-notice"
+            initial={prefersReducedMotion ? false : { opacity: 0.01, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
+            transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY}
+            className="relative z-20 flex items-center justify-between gap-4 border-b border-[#DADCE0] bg-[#E6F4EA] px-4 py-2.5 text-[13px] font-medium text-[#137333] lg:px-8"
           >
-            Tutup
-          </button>
-        </div>
-      )}
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={clearNotice}
+              className="shrink-0 rounded-full px-3 py-1 text-[12px] font-semibold text-[#137333] hover:bg-[#137333]/10"
+            >
+              Tutup
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Workspace Body: Left Rail + Main Canvas */}
       <div className="flex flex-1">
@@ -623,13 +634,23 @@ export function AppShell({ children }: { children: ReactNode }) {
                       key={item.href}
                       href={item.href}
                       aria-current={isActive ? "page" : undefined}
-                      className={`flex items-center justify-between gap-2 rounded-full px-3 py-2.5 text-[14px] font-medium leading-5 transition-colors duration-150 ease-out ${
+                      className={`relative flex items-center justify-between gap-2 rounded-full px-3 py-2.5 text-[14px] font-medium leading-5 transition-colors duration-150 ease-out ${
                         isActive
-                          ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
+                          ? "font-semibold text-[#041E49]"
                           : "text-[#444746] hover:bg-[#F1F3F4]"
                       }`}
                     >
-                      <span className="flex min-w-0 items-center gap-3">
+                      {isActive && (
+                        <motion.span
+                          layoutId="desktop-sidebar-active-pill"
+                          transition={
+                            prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY
+                          }
+                          aria-hidden="true"
+                          className="absolute inset-0 rounded-full bg-[#D3E3FD]"
+                        />
+                      )}
+                      <span className="relative z-10 flex min-w-0 items-center gap-3">
                         <Icon
                           className={`h-[18px] w-[18px] shrink-0 ${
                             isActive ? "text-[#041E49]" : "text-[#5F6368]"
@@ -653,7 +674,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.hasApprovalBadge && (
                         <span
                           data-testid="approval-gate-badge"
-                          className={`font-metric inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-medium tabular-nums ${
+                          className={`font-metric relative z-10 inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-medium tabular-nums ${
                             pendingApprovalCount > 0
                               ? "bg-[#FEF7E0] text-[#8A4F00]"
                               : "bg-[#F1F3F4] text-[#444746]"
