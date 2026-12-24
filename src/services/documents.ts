@@ -6,6 +6,7 @@ import { ensureDemoSeeded } from "@/db/seed";
 import { getGeminiAdapter } from "@/lib/ai/gemini-adapter";
 import { buildSyntheticSampleKit } from "@/lib/sample-kit";
 import { readSourceDocumentFile, storeSourceDocumentFile } from "@/lib/storage";
+import { assertValidUploadSignature } from "@/lib/upload-validation";
 import { writeAuditLog } from "@/services/audit";
 import { getEntityContext } from "@/services/entities";
 import {
@@ -276,6 +277,11 @@ export async function uploadAndExtractSourceDocument(
   if (input.buffer.length === 0) {
     throw new LedgerError("File Dokumen Sumber tidak boleh kosong", 400);
   }
+  assertValidUploadSignature({
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    buffer: input.buffer,
+  });
 
   const documentId = randomUUID();
   const documentType = inferDocumentType(

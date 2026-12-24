@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
 import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { runAgentOrchestrator, runAgentRequestSchema } from "@/services/agent";
 
 export const runtime = "nodejs";
@@ -12,7 +13,9 @@ export async function POST(
 ) {
   try {
     const { id: entityId } = await context.params;
-    await requireEntityAccess(request, entityId);
+    const session = await requireEntityAccess(request, entityId);
+    const rateLimited = enforceRateLimit(request, "agent_run", session.ownerScope);
+    if (rateLimited) return rateLimited;
     const rawBody = await request.json().catch(() => ({}));
     const parsed = runAgentRequestSchema.parse(rawBody);
 
