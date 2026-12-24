@@ -2,16 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  CheckCircle2,
-  Edit3,
-  FileText,
-  Lock,
-  ShieldCheck,
-  XCircle,
+  AlertTriangle, CheckCircle2, Edit3, FileText, Landmark, Lock,
+  PauseCircle, ShieldCheck, XCircle,
 } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
-import type { ApprovalRequest, ApprovalRequestType } from "@/types/domain";
+import type {
+  ApprovalRequest, ApprovalRequestStatus, ApprovalRequestType,
+  ChartOfAccount, JournalEntry,
+} from "@/types/domain";
 
 const TYPE_LABELS: Record<ApprovalRequestType, string> = {
   POST_JOURNAL: "Posting Draf Jurnal ke Buku Besar",
@@ -20,6 +20,22 @@ const TYPE_LABELS: Record<ApprovalRequestType, string> = {
   FINALIZE_TAX_SUMMARY: "Finalisasi Ringkasan Pajak",
 };
 
+const STATUS_META: Record<
+  ApprovalRequestStatus,
+  { label: string; variant: StatusBadgeVariant }
+> = {
+  PENDING: { label: "Menunggu Keputusan", variant: "warning" },
+  APPROVED: { label: "Disetujui", variant: "success" },
+  EDITED_AND_APPROVED: { label: "Diubah & Disetujui", variant: "success" },
+  REJECTED: { label: "Ditolak", variant: "error" },
+};
+
+const INPUT_CLASS =
+  "min-h-[48px] w-full rounded-lg border border-[#747775] bg-[#FFFFFF] px-3 py-2 text-[14px] text-[#1F1F1F] lg:min-h-[40px] lg:text-[13px]";
+const BTN_BASE =
+  "inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full px-5 text-[14px] font-medium transition-colors disabled:opacity-50 lg:min-h-[44px]";
+const BTN_OUTLINE = `${BTN_BASE} border border-[#747775] bg-[#FFFFFF] text-[#1F1F1F] hover:bg-[#F1F3F4]`;
+
 interface EditLineState {
   accountId: string;
   debit: string;
@@ -27,20 +43,290 @@ interface EditLineState {
   memo: string;
 }
 
+function getRequestTitle(req: ApprovalRequest): string {
+  if (req.journalEntry) {
+    return `${req.journalEntry.entryNumber} • ${req.journalEntry.description}`;
+  }
+  if (req.requestType === "FINALIZE_TAX_SUMMARY" && req.period) {
+    return `Finalisasi Ringkasan Pajak Periode ${req.period.label}`;
+  }
+  if (req.period) return `Tutup Buku Periode ${req.period.label}`;
+  return req.rationale || TYPE_LABELS[req.requestType];
+}
+
+function readStringField(
+  record: Record<string, unknown> | null | undefined,
+  key: string,
+): string | null {
+  const val = record?.[key];
+  return typeof val === "string" && val.length > 0 ? val : null;
+}
+
+function readNumberField(
+  record: Record<string, unknown> | null | undefined,
+  key: string,
+): number | null {
+  const val = record?.[key];
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+function JournalLinesPreview({ entry }: { entry: JournalEntry }) {
+  const isBalanced = Math.round(entry.totalDebit * 100) === Math.round(entry.totalCredit * 100);
+  const balancedBadge = (
+    <StatusBadge
+      variant={isBalanced ? "success" : "error"}
+      icon={isBalanced ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : undefined}
+    >
+      {isBalanced ? "Seimbang" : "Tidak Seimbang"}
+    </StatusBadge>
+  );
+
+  return (
+    <>
+      <div className="hidden overflow-hidden rounded-xl border border-[#DADCE0] md:block">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-left">
+            <thead>
+              <tr className="border-b border-[#DADCE0] bg-[#F1F3F4] text-[12px] font-semibold text-[#444746]">
+                <th scope="col" className="px-4 py-2.5">Kode &amp; Nama Akun</th>
+                <th scope="col" className="px-4 py-2.5">Catatan</th>
+                <th scope="col" className="w-36 px-4 py-2.5 text-right">Debit (Rp)</th>
+                <th scope="col" className="w-36 px-4 py-2.5 text-right">Kredit (Rp)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#DADCE0]">
+              {entry.lines.map((line) => (
+                <tr key={line.id} className="bg-[#FFFFFF] text-[13px] transition-colors hover:bg-[#F8F9FA]">
+                  <td className="px-4 py-2.5 font-medium text-[#1F1F1F]">
+                    <span className="font-metric mr-2 text-[#5F6368] tabular-nums">{line.accountCode}</span>
+                    <span>{line.accountName}</span>
+                  </td>
+                  <td className="px-4 py-2.5 text-[#444746]">{line.memo || "-"}</td>
+                  <td className="font-metric px-4 py-2.5 text-right font-medium text-[#1F1F1F] tabular-nums">
+                    {line.debit > 0 ? formatIdr(line.debit) : "-"}
+                  </td>
+                  <td className="font-metric px-4 py-2.5 text-right font-medium text-[#1F1F1F] tabular-nums">
+                    {line.credit > 0 ? formatIdr(line.credit) : "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t border-[#DADCE0] bg-[#F8F9FA] text-[13px] font-semibold text-[#1F1F1F]">
+                <td className="px-4 py-2.5">Total ({formatDateId(entry.entryDate)})</td>
+                <td className="px-4 py-2.5">{balancedBadge}</td>
+                <td className="font-metric px-4 py-2.5 text-right tabular-nums">{formatIdr(entry.totalDebit)}</td>
+                <td className="font-metric px-4 py-2.5 text-right tabular-nums">{formatIdr(entry.totalCredit)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div className="divide-y divide-[#DADCE0] overflow-hidden rounded-xl border border-[#DADCE0] md:hidden">
+        {entry.lines.map((line) => {
+          const isDebit = line.debit > 0;
+          return (
+            <div key={line.id} className="flex items-start justify-between gap-3 bg-[#FFFFFF] px-3.5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-medium leading-5 text-[#1F1F1F]">
+                  <span className="font-metric mr-1.5 text-[#5F6368] tabular-nums">{line.accountCode}</span>
+                  <span>{line.accountName}</span>
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex rounded-full bg-[#F1F3F4] px-2 py-0.5 text-[11px] font-semibold text-[#444746]">
+                    {isDebit ? "Debit" : "Kredit"}
+                  </span>
+                  {line.memo && <span className="text-[12px] text-[#5F6368]">{line.memo}</span>}
+                </div>
+              </div>
+              <span className="font-metric shrink-0 text-[13px] font-semibold text-[#1F1F1F] tabular-nums">
+                {formatIdr(isDebit ? line.debit : line.credit)}
+              </span>
+            </div>
+          );
+        })}
+        <div className="flex items-center justify-between gap-2 bg-[#F8F9FA] px-3.5 py-3">
+          <span className="text-[13px] font-semibold text-[#1F1F1F]">
+            {isBalanced ? "Total Seimbang" : "Total Jurnal"}
+          </span>
+          <StatusBadge
+            variant={isBalanced ? "success" : "error"}
+            icon={isBalanced ? <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> : undefined}
+          >
+            <span className="font-metric tabular-nums">{formatIdr(entry.totalDebit)}</span>
+          </StatusBadge>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function EditAndApprovePanel({
+  reqId, accounts, description, reason, lines, totalDebit, totalCredit, balanced, busy,
+  onDescriptionChange, onReasonChange, onLinesChange, onCancel, onSubmit,
+}: {
+  reqId: string; accounts: ChartOfAccount[]; description: string; reason: string;
+  lines: EditLineState[]; totalDebit: number; totalCredit: number; balanced: boolean; busy: boolean;
+  onDescriptionChange: (val: string) => void; onReasonChange: (val: string) => void;
+  onLinesChange: React.Dispatch<React.SetStateAction<EditLineState[]>>;
+  onCancel: () => void; onSubmit: () => void;
+}) {
+  const updateLine = (idx: number, patch: Partial<EditLineState>) =>
+    onLinesChange((prev) => prev.map((item, i) => (i === idx ? { ...item, ...patch } : item)));
+
+  return (
+    <div className="flex flex-col gap-4 rounded-xl border border-[#1A73E8]/40 bg-[#F8F9FA] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[14px] font-semibold text-[#041E49]">
+          Ubah &amp; Setujui Jurnal sebelum diposting ke Buku Besar
+        </p>
+        <StatusBadge variant={balanced ? "success" : "error"}>
+          {balanced ? "Seimbang" : "Belum Seimbang"}
+        </StatusBadge>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`edit-desc-${reqId}`} className="block text-[12px] font-semibold text-[#444746]">
+            Deskripsi Jurnal
+          </label>
+          <input
+            id={`edit-desc-${reqId}`}
+            type="text"
+            value={description}
+            onChange={(e) => onDescriptionChange(e.target.value)}
+            className={`mt-1 ${INPUT_CLASS}`}
+          />
+        </div>
+        <div>
+          <label htmlFor={`edit-reason-${reqId}`} className="block text-[12px] font-semibold text-[#444746]">
+            Catatan Penyesuaian (Jejak Audit)
+          </label>
+          <input
+            id={`edit-reason-${reqId}`}
+            type="text"
+            value={reason}
+            onChange={(e) => onReasonChange(e.target.value)}
+            placeholder="Contoh: Penyesuaian nominal sesuai bukti asli"
+            className={`mt-1 ${INPUT_CLASS}`}
+          />
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        <div className="hidden grid-cols-12 gap-2 px-1 text-[12px] font-semibold text-[#5F6368] lg:grid">
+          <span className="col-span-4">Akun</span>
+          <span className="col-span-2">Debit (Rp)</span>
+          <span className="col-span-2">Kredit (Rp)</span>
+          <span className="col-span-4">Catatan Baris</span>
+        </div>
+
+        {lines.map((line, idx) => (
+          <div
+            key={`edit-line-${reqId}-${idx}`}
+            className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3 lg:grid-cols-12 lg:items-center lg:gap-2 lg:p-2.5"
+          >
+            <div className="lg:col-span-4">
+              <label htmlFor={`edit-acc-${reqId}-${idx}`} className="mb-1 block text-[11px] font-semibold text-[#5F6368] lg:hidden">
+                Akun Baris {idx + 1}
+              </label>
+              <select
+                id={`edit-acc-${reqId}-${idx}`}
+                value={line.accountId}
+                onChange={(e) => updateLine(idx, { accountId: e.target.value })}
+                className={INPUT_CLASS}
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>{acc.code} • {acc.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 lg:col-span-4">
+              <div>
+                <label htmlFor={`edit-debit-${reqId}-${idx}`} className="mb-1 block text-[11px] font-semibold text-[#5F6368] lg:hidden">
+                  Debit (Rp)
+                </label>
+                <input
+                  id={`edit-debit-${reqId}-${idx}`}
+                  type="number"
+                  min="0"
+                  inputMode="numeric"
+                  value={line.debit}
+                  onChange={(e) => updateLine(idx, { debit: e.target.value, credit: e.target.value ? "" : line.credit })}
+                  placeholder="0"
+                  className={`font-metric text-right tabular-nums ${INPUT_CLASS}`}
+                />
+              </div>
+              <div>
+                <label htmlFor={`edit-credit-${reqId}-${idx}`} className="mb-1 block text-[11px] font-semibold text-[#5F6368] lg:hidden">
+                  Kredit (Rp)
+                </label>
+                <input
+                  id={`edit-credit-${reqId}-${idx}`}
+                  type="number"
+                  min="0"
+                  inputMode="numeric"
+                  value={line.credit}
+                  onChange={(e) => updateLine(idx, { credit: e.target.value, debit: e.target.value ? "" : line.debit })}
+                  placeholder="0"
+                  className={`font-metric text-right tabular-nums ${INPUT_CLASS}`}
+                />
+              </div>
+            </div>
+
+            <div className="lg:col-span-4">
+              <label htmlFor={`edit-memo-${reqId}-${idx}`} className="mb-1 block text-[11px] font-semibold text-[#5F6368] lg:hidden">
+                Catatan Baris
+              </label>
+              <input
+                id={`edit-memo-${reqId}-${idx}`}
+                type="text"
+                value={line.memo}
+                onChange={(e) => updateLine(idx, { memo: e.target.value })}
+                placeholder="Catatan baris jurnal"
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-col gap-3 border-t border-[#DADCE0] pt-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="font-metric text-[13px] text-[#444746] tabular-nums">
+          <span>Debit: </span>
+          <strong className="font-semibold text-[#1F1F1F]">{formatIdr(totalDebit)}</strong>
+          <span> &bull; Kredit: </span>
+          <strong className="font-semibold text-[#1F1F1F]">{formatIdr(totalCredit)}</strong>
+        </div>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
+          <button type="button" onClick={onCancel} className={BTN_OUTLINE}>
+            Batal
+          </button>
+          <button
+            type="button"
+            disabled={busy || !balanced}
+            onClick={onSubmit}
+            className={`${BTN_BASE} bg-[#1A73E8] text-[#FFFFFF] hover:bg-[#1557B0]`}
+          >
+            Simpan &amp; Setujui Posting
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function GerbangPersetujuanPage() {
-  const { context, activeEntityId, refreshContext, showNotice } =
-    useEntityWorkspace();
+  const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tab, setTab] = useState<"PENDING" | "HISTORY">("PENDING");
-
-  // Reject inline state
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
-
-  // Edit & Approve inline state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDescription, setEditDescription] = useState("");
   const [editReason, setEditReason] = useState("");
@@ -51,30 +337,28 @@ export default function GerbangPersetujuanPage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/entities/${activeEntityId}/approvals`, {
-        cache: "no-store",
-      });
+      const res = await fetch(`/api/entities/${activeEntityId}/approvals`, { cache: "no-store" });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memuat antrean persetujuan");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal memuat antrean persetujuan");
       setRequests((data.requests as ApprovalRequest[]) ?? []);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Gagal memuat antrean persetujuan",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Gagal memuat antrean persetujuan");
     } finally {
       setLoading(false);
     }
   }, [activeEntityId]);
 
   useEffect(() => {
+    setEditingId(null);
+    setRejectingId(null);
+    setRejectReason("");
+    setEditReason("");
     void fetchApprovals();
   }, [fetchApprovals]);
 
   if (!context) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+      <div className="mx-auto max-w-5xl rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#444746]">
         Memuat Gerbang Persetujuan...
       </div>
     );
@@ -85,32 +369,27 @@ export default function GerbangPersetujuanPage() {
   const visibleRequests = tab === "PENDING" ? pendingRequests : historyRequests;
 
   const startEditAndApprove = (req: ApprovalRequest) => {
-    if (!req.journalEntry) return;
+    if (!req.journalEntry || req.requestType === "CLOSE_PERIOD" || req.requestType === "FINALIZE_TAX_SUMMARY") {
+      return;
+    }
     setRejectingId(null);
     setEditingId(req.id);
     setEditDescription(req.journalEntry.description);
     setEditReason("");
     setEditLines(
-      req.journalEntry.lines.map((l) => ({
-        accountId: l.accountId,
-        debit: l.debit > 0 ? String(l.debit) : "",
-        credit: l.credit > 0 ? String(l.credit) : "",
-        memo: l.memo,
+      req.journalEntry.lines.map((line) => ({
+        accountId: line.accountId,
+        debit: line.debit > 0 ? String(line.debit) : "",
+        credit: line.credit > 0 ? String(line.credit) : "",
+        memo: line.memo,
       })),
     );
   };
 
-  const editTotalDebit = editLines.reduce(
-    (sum, l) => sum + (Number(l.debit) || 0),
-    0,
-  );
-  const editTotalCredit = editLines.reduce(
-    (sum, l) => sum + (Number(l.credit) || 0),
-    0,
-  );
+  const editTotalDebit = editLines.reduce((sum, line) => sum + (Number(line.debit) || 0), 0);
+  const editTotalCredit = editLines.reduce((sum, line) => sum + (Number(line.credit) || 0), 0);
   const editBalanced =
-    editTotalDebit > 0 &&
-    Math.round(editTotalDebit * 100) === Math.round(editTotalCredit * 100);
+    editTotalDebit > 0 && Math.round(editTotalDebit * 100) === Math.round(editTotalCredit * 100);
 
   const executeDecision = async (
     req: ApprovalRequest,
@@ -134,27 +413,22 @@ export default function GerbangPersetujuanPage() {
         payload.editedJournal = {
           description: editDescription,
           rationale: editReason,
-          lines: editLines.map((l) => ({
-            accountId: l.accountId,
-            debit: Number(l.debit) || 0,
-            credit: Number(l.credit) || 0,
-            memo: l.memo,
+          lines: editLines.map((line) => ({
+            accountId: line.accountId,
+            debit: Number(line.debit) || 0,
+            credit: Number(line.credit) || 0,
+            memo: line.memo,
           })),
         };
       }
 
-      const res = await fetch(
-        `/api/entities/${activeEntityId}/approvals/${req.id}/decide`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        },
-      );
+      const res = await fetch(`/api/entities/${activeEntityId}/approvals/${req.id}/decide`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memproses keputusan");
-      }
+      if (!res.ok) throw new Error(data.error || "Gagal memproses keputusan");
 
       setRejectingId(null);
       setRejectReason("");
@@ -171,465 +445,299 @@ export default function GerbangPersetujuanPage() {
               : "Jurnal Terposting berhasil dibukukan secara permanen ke Buku Besar.";
       showNotice(message);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : "Gagal memproses keputusan",
-      );
+      setErrorMsg(err instanceof Error ? err.message : "Gagal memproses keputusan");
     } finally {
       setBusyId(null);
     }
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-            Human-in-the-Loop (ADR-0001)
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Gerbang Persetujuan
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Tinjau bukti, rincian Debit/Kredit, dan dampak sebelum menyetujui
-            perubahan permanen untuk{" "}
-            <strong className="text-slate-900">{context.entity.name}</strong>.
-          </p>
-        </div>
+    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <section className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-semibold uppercase tracking-[0.5px] text-[#0B57D0]">
+          Kendali Manusia (HITL) • {context.entity.name}
+        </span>
+        <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.2px] text-[#1F1F1F] lg:text-[24px] lg:leading-8">
+          Gerbang Persetujuan
+        </h1>
+        <p className="max-w-3xl text-[14px] leading-5 text-[#444746]">
+          Tidak ada catatan yang masuk ke Buku Besar resmi sebelum Anda memeriksa
+          bukti, rincian Debit/Kredit, dan dampaknya di sini.
+        </p>
+      </section>
 
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setTab("PENDING")}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold ${
-              tab === "PENDING"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            Menunggu Persetujuan ({pendingRequests.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("HISTORY")}
-            className={`rounded-lg px-3.5 py-2 text-xs font-semibold ${
-              tab === "HISTORY"
-                ? "bg-slate-900 text-white"
-                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
-          >
-            Riwayat Keputusan ({historyRequests.length})
-          </button>
-        </div>
+      <div
+        className="flex items-center gap-6 border-b border-[#DADCE0] lg:gap-8"
+        role="tablist"
+        aria-label="Filter status persetujuan"
+      >
+        {(
+          [
+            { key: "PENDING", id: "approval-tab-pending", label: "Menunggu Persetujuan", count: pendingRequests.length },
+            { key: "HISTORY", id: "approval-tab-history", label: "Riwayat Keputusan", count: historyRequests.length },
+          ] as const
+        ).map((item) => {
+          const active = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              id={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls="approval-tabpanel"
+              data-testid={item.id}
+              onClick={() => setTab(item.key)}
+              className={`inline-flex min-h-[48px] items-center justify-center border-b-[3px] px-1 text-[14px] leading-5 transition-colors duration-150 ease-out ${
+                active
+                  ? "border-[#1A73E8] font-semibold text-[#0B57D0]"
+                  : "border-transparent font-medium text-[#444746] hover:text-[#1F1F1F]"
+              }`}
+            >
+              {item.label} (<span className="font-metric tabular-nums">{item.count}</span>)
+            </button>
+          );
+        })}
       </div>
 
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800"
+          className="flex items-start gap-2.5 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6] px-4 py-3 text-[13px] font-medium text-[#B3261E]"
         >
-          {errorMsg}
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{errorMsg}</span>
         </div>
       )}
 
-      {loading ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
-          Memuat antrean Gerbang Persetujuan...
-        </div>
-      ) : visibleRequests.length === 0 ? (
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <ShieldCheck className="h-5 w-5 text-emerald-700" />
-            {tab === "PENDING"
-              ? "Tidak Ada Pengajuan Tertunda"
-              : "Belum Ada Riwayat Keputusan"}
+      <section
+        id="approval-tabpanel"
+        role="tabpanel"
+        aria-labelledby={tab === "PENDING" ? "approval-tab-pending" : "approval-tab-history"}
+      >
+        {loading ? (
+          <div className="rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#5F6368]">
+            Memuat antrean Gerbang Persetujuan...
           </div>
-          <p className="mt-2 text-sm text-slate-600">
-            Posting Draf Jurnal ke Buku Besar, pembuatan Jurnal Koreksi, Tutup
-            Buku Periode Akuntansi, dan finalisasi Ringkasan Pajak diblokir oleh
-            backend sampai disetujui secara eksplisit di sini.
-          </p>
-        </section>
-      ) : (
-        <div className="space-y-4">
-          {visibleRequests.map((req) => (
-            <article
-              key={req.id}
-              data-testid="approval-request-card"
-              className="rounded-xl border border-slate-200 bg-white overflow-hidden"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-6 py-4">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
-                      {TYPE_LABELS[req.requestType]}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        req.status === "PENDING"
-                          ? "bg-amber-100 text-amber-800"
-                          : req.status === "REJECTED"
-                            ? "bg-rose-100 text-rose-800"
-                            : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      {req.status === "PENDING"
-                        ? "Menunggu Keputusan"
-                        : req.status === "APPROVED"
-                          ? "Disetujui"
-                          : req.status === "EDITED_AND_APPROVED"
-                            ? "Diubah & Disetujui"
-                            : "Ditolak"}
-                    </span>
-                  </div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    {req.journalEntry
-                      ? `${req.journalEntry.entryNumber} — ${req.journalEntry.description}`
-                      : req.requestType === "FINALIZE_TAX_SUMMARY" && req.period
-                        ? `Finalisasi Ringkasan Pajak Periode ${req.period.label}`
-                        : req.period
-                          ? `Tutup Buku Periode ${req.period.label}`
-                          : req.rationale}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Diajukan oleh <strong>{req.requestedBy}</strong> pada{" "}
-                    {formatDateTimeId(req.createdAt)}
-                  </p>
-                </div>
+        ) : visibleRequests.length === 0 ? (
+          <div className="rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6">
+            <div className="flex items-center gap-2.5 text-[16px] font-semibold text-[#1F1F1F]">
+              <ShieldCheck className="h-5 w-5 text-[#137333]" aria-hidden="true" />
+              <span>
+                {tab === "PENDING" ? "Tidak Ada Pengajuan Tertunda" : "Belum Ada Riwayat Keputusan"}
+              </span>
+            </div>
+            <p className="mt-2 max-w-2xl text-[14px] leading-5 text-[#444746]">
+              Posting Draf Jurnal ke Buku Besar, pembuatan Jurnal Koreksi, Tutup Buku
+              Periode Akuntansi, dan finalisasi Ringkasan Pajak diblokir oleh sistem
+              sampai disetujui secara eksplisit di halaman ini.
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-5">
+            {visibleRequests.map((req) => {
+              const isPending = req.status === "PENDING";
+              const statusMeta = STATUS_META[req.status];
+              const canEditAndApprove =
+                Boolean(req.journalEntry) &&
+                req.requestType !== "CLOSE_PERIOD" &&
+                req.requestType !== "FINALIZE_TAX_SUMMARY";
+              const taxRegimeCode = readStringField(req.proposedState, "taxRegime");
+              const taxNetPayable = readNumberField(req.proposedState, "netTaxPayable");
+              const taxPeriodLabel =
+                readStringField(req.proposedState, "periodLabel") ?? req.period?.label ?? "Periode aktif";
+              const cardBorderAccent = isPending
+                ? "border-l-4 border-l-[#F9AB00]"
+                : req.status === "REJECTED"
+                  ? "border-l-4 border-l-[#C5221F]"
+                  : "border-l-4 border-l-[#137333]";
 
-                {req.decidedAt && (
-                  <div className="text-right text-xs text-slate-500">
-                    <p>
-                      Diputuskan oleh:{" "}
-                      <strong className="text-slate-800">
-                        {req.decisionBy}
-                      </strong>
-                    </p>
-                    <p>{formatDateTimeId(req.decidedAt)}</p>
+              return (
+                <article
+                  key={req.id}
+                  data-testid="approval-request-card"
+                  className={`overflow-hidden rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] ${cardBorderAccent}`}
+                >
+                  <div className={`flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between lg:px-6 ${
+                    isPending ? "border-b border-[#F9AB00]/30 bg-[#FEF7E0]" : "border-b border-[#DADCE0] bg-[#F8F9FA]"
+                  }`}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge
+                        variant={statusMeta.variant}
+                        icon={
+                          isPending ? <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" /> :
+                          req.status === "REJECTED" ? <XCircle className="h-3.5 w-3.5" aria-hidden="true" /> :
+                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        }
+                      >
+                        {statusMeta.label}
+                      </StatusBadge>
+                      <span className="inline-flex items-center rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-3 py-1 text-[12px] font-medium leading-4 text-[#444746]">
+                        {TYPE_LABELS[req.requestType]}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] leading-4 text-[#444746]">
+                      <span>Diajukan oleh <strong className="font-semibold text-[#1F1F1F]">{req.requestedBy}</strong></span>
+                      <span aria-hidden="true">&bull;</span>
+                      <span className="font-metric tabular-nums">{formatDateTimeId(req.createdAt)}</span>
+                    </div>
                   </div>
-                )}
-              </div>
 
-              <div className="space-y-4 px-6 py-4">
-                {/* Rationale & Linked Evidence */}
-                <div className="grid gap-4 md:grid-cols-2">
-                  <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 text-xs">
-                    <p className="font-semibold uppercase tracking-wider text-slate-500">
-                      Alasan / Rasional Pengajuan
-                    </p>
-                    <p className="mt-1 text-slate-800">
-                      {req.rationale || "-"}
-                    </p>
-                    {req.decisionReason && (
-                      <p className="mt-2 border-t border-slate-200 pt-2 text-slate-700">
-                        <strong>Catatan Keputusan:</strong> {req.decisionReason}
-                      </p>
+                  <div className="flex flex-col gap-4 p-4 lg:p-6">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                      <h2 className="text-[16px] font-semibold leading-6 text-[#1F1F1F] lg:text-[18px]">
+                        {getRequestTitle(req)}
+                      </h2>
+                      {req.decidedAt && (
+                        <div className="shrink-0 text-[12px] leading-4 text-[#5F6368] sm:text-right">
+                          <p>
+                            Diputuskan oleh: <strong className="font-semibold text-[#1F1F1F]">{req.decisionBy}</strong>
+                          </p>
+                          <p className="font-metric tabular-nums">{formatDateTimeId(req.decidedAt)}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div className="rounded-xl border border-[#DADCE0]/80 bg-[#F8F9FA] p-3.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.5px] text-[#5F6368]">
+                          Alasan / Rasional Pengajuan
+                        </p>
+                        <p className="mt-1.5 text-[13px] leading-5 text-[#1F1F1F]">
+                          {req.rationale || "Tidak ada catatan pengajuan."}
+                        </p>
+                        {req.decisionReason && (
+                          <p className="mt-2.5 border-t border-[#DADCE0] pt-2 text-[13px] leading-5 text-[#444746]">
+                            <strong className="font-semibold text-[#1F1F1F]">Catatan Keputusan:</strong>{" "}
+                            {req.decisionReason}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="rounded-xl border border-[#DADCE0]/80 bg-[#F8F9FA] p-3.5">
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.5px] text-[#5F6368]">
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Bukti &amp; Referensi Terkait</span>
+                        </p>
+                        <ul className="mt-1.5 space-y-1 text-[13px] leading-5 text-[#444746]">
+                          {req.evidenceSummary.length > 0 ? (
+                            req.evidenceSummary.map((ev) => (
+                              <li key={`${ev.label}-${ev.detail}`}>
+                                <strong className="font-semibold text-[#1F1F1F]">{ev.label}:</strong> {ev.detail}
+                              </li>
+                            ))
+                          ) : (
+                            <li>Tidak ada lampiran bukti tambahan.</li>
+                          )}
+                        </ul>
+                      </div>
+                    </div>
+
+                    {req.journalEntry && editingId !== req.id && (
+                      <JournalLinesPreview entry={req.journalEntry} />
+                    )}
+
+                    {req.requestType === "CLOSE_PERIOD" && req.period && (
+                      <div className="flex items-start gap-3 rounded-xl border border-[#F9AB00]/50 bg-[#FEF7E0] px-4 py-3 text-[13px] leading-5 text-[#8A4F00]">
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#8A4F00]" aria-hidden="true" />
+                        <div>
+                          <p className="font-semibold text-[#1F1F1F]">
+                            Dampak Penguncian Periode Akuntansi
+                          </p>
+                          <p className="mt-0.5 text-[#444746]">
+                            Status periode <strong className="font-semibold text-[#1F1F1F]">{req.period.label}</strong>{" "}
+                            akan berubah dari <strong className="font-semibold text-[#1F1F1F]">Terbuka</strong> menjadi{" "}
+                            <strong className="font-semibold text-[#1F1F1F]">Tutup Buku (Terkunci Permanen)</strong>.
+                            Setelah dikunci, tidak ada Jurnal Terposting baru yang dapat dibukukan pada periode ini.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {req.requestType === "FINALIZE_TAX_SUMMARY" && (
+                      <div className="flex items-start gap-3 rounded-xl border border-[#1A73E8]/30 bg-[#E8F0FE] px-4 py-3 text-[13px] leading-5 text-[#041E49]">
+                        <Landmark className="mt-0.5 h-4 w-4 shrink-0 text-[#0B57D0]" aria-hidden="true" />
+                        <div>
+                          <p className="font-semibold text-[#041E49]">
+                            Dampak Finalisasi Ringkasan Pajak
+                          </p>
+                          <p className="mt-0.5 text-[#1F1F1F]">
+                            Ringkasan Pajak periode <strong className="font-semibold">{taxPeriodLabel}</strong> (
+                            {taxRegimeCode === "PPN_PKP" ? "Rezim PKP PPN 11%" : "Rezim PPh Final UMKM 0,5%"})
+                            {taxNetPayable !== null && (
+                              <>
+                                {" "}dengan posisi pajak{" "}
+                                <strong className="font-metric font-semibold tabular-nums">
+                                  {formatIdr(taxNetPayable)}
+                                </strong>
+                              </>
+                            )}{" "}
+                            akan dikunci berstatus <strong className="font-semibold">FINALIZED</strong> dan tidak
+                            dapat dihitung ulang.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {editingId === req.id && req.journalEntry && canEditAndApprove && (
+                      <EditAndApprovePanel
+                        reqId={req.id}
+                        accounts={context.accounts}
+                        description={editDescription}
+                        reason={editReason}
+                        lines={editLines}
+                        totalDebit={editTotalDebit}
+                        totalCredit={editTotalCredit}
+                        balanced={editBalanced}
+                        busy={busyId === req.id}
+                        onDescriptionChange={setEditDescription}
+                        onReasonChange={setEditReason}
+                        onLinesChange={setEditLines}
+                        onCancel={() => setEditingId(null)}
+                        onSubmit={() => void executeDecision(req, "EDIT_AND_APPROVE")}
+                      />
+                    )}
+
+                    {rejectingId === req.id && (
+                      <div className="flex flex-col gap-3 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6]/50 p-4">
+                        <label htmlFor={`reject-reason-${req.id}`} className="block text-[13px] font-semibold text-[#B3261E]">
+                          Alasan Penolakan (wajib dicatat di Jejak Audit)
+                        </label>
+                        <input
+                          id={`reject-reason-${req.id}`}
+                          type="text"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          placeholder="Contoh: Klasifikasi akun beban tidak sesuai bukti nota"
+                          className={INPUT_CLASS}
+                        />
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRejectingId(null);
+                              setRejectReason("");
+                            }}
+                            className={BTN_OUTLINE}
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === req.id || rejectReason.trim().length < 3}
+                            onClick={() => void executeDecision(req, "REJECT")}
+                            data-testid="confirm-reject-button"
+                            className={`${BTN_BASE} bg-[#C5221F] text-[#FFFFFF] hover:bg-[#B3261E]`}
+                          >
+                            Konfirmasi Tolak
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
 
-                  <div className="rounded-lg border border-slate-200 bg-slate-50/50 p-3.5 text-xs">
-                    <p className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-slate-500">
-                      <FileText className="h-3.5 w-3.5" />
-                      Bukti &amp; Referensi Terkait
-                    </p>
-                    <ul className="mt-1.5 space-y-1 text-slate-700">
-                      {req.evidenceSummary.length > 0 ? (
-                        req.evidenceSummary.map((ev) => (
-                          <li key={`${ev.label}-${ev.detail}`}>
-                            <strong>{ev.label}:</strong> {ev.detail}
-                          </li>
-                        ))
-                      ) : (
-                        <li>Tidak ada lampiran bukti tambahan.</li>
-                      )}
-                    </ul>
-                  </div>
-                </div>
-
-                {/* Journal lines preview */}
-                {req.journalEntry && editingId !== req.id && (
-                  <div className="overflow-x-auto rounded-lg border border-slate-200">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-500">
-                        <tr>
-                          <th className="px-4 py-2">Akun</th>
-                          <th className="px-4 py-2">Memo</th>
-                          <th className="px-4 py-2 text-right">Debit</th>
-                          <th className="px-4 py-2 text-right">Kredit</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {req.journalEntry.lines.map((line) => (
-                          <tr key={line.id}>
-                            <td className="px-4 py-2 font-medium text-slate-900">
-                              <span className="font-mono text-slate-500 mr-2">
-                                {line.accountCode}
-                              </span>
-                              {line.accountName}
-                            </td>
-                            <td className="px-4 py-2 text-slate-600">
-                              {line.memo || "-"}
-                            </td>
-                            <td className="tabular-nums px-4 py-2 text-right font-medium">
-                              {line.debit > 0 ? formatIdr(line.debit) : "-"}
-                            </td>
-                            <td className="tabular-nums px-4 py-2 text-right font-medium">
-                              {line.credit > 0 ? formatIdr(line.credit) : "-"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t border-slate-200 bg-slate-50 font-semibold">
-                          <td colSpan={2} className="px-4 py-2 text-right">
-                            Total ({formatDateId(req.journalEntry.entryDate)})
-                          </td>
-                          <td className="tabular-nums px-4 py-2 text-right">
-                            {formatIdr(req.journalEntry.totalDebit)}
-                          </td>
-                          <td className="tabular-nums px-4 py-2 text-right">
-                            {formatIdr(req.journalEntry.totalCredit)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-                )}
-
-                {/* Period Close impact preview */}
-                {req.requestType === "CLOSE_PERIOD" && req.period && (
-                  <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
-                    <div className="flex items-center gap-2">
-                      <Lock className="h-4 w-4 text-amber-700" />
-                      <span>
-                        Dampak: Status Periode{" "}
-                        <strong>{req.period.label}</strong> berubah dari{" "}
-                        <strong>Terbuka</strong> &rarr;{" "}
-                        <strong>Tutup Buku (Terkunci)</strong>.
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Inline Edit & Approve Editor */}
-                {editingId === req.id && req.journalEntry && (
-                  <div className="space-y-3 rounded-lg border border-sky-200 bg-sky-50/50 p-4 text-xs">
-                    <p className="font-semibold text-sky-950">
-                      Ubah &amp; Setujui Jurnal sebelum diposting ke Buku Besar
-                    </p>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <label
-                          htmlFor={`edit-desc-${req.id}`}
-                          className="block font-medium text-slate-700"
-                        >
-                          Deskripsi Jurnal
-                        </label>
-                        <input
-                          id={`edit-desc-${req.id}`}
-                          type="text"
-                          value={editDescription}
-                          onChange={(e) => setEditDescription(e.target.value)}
-                          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5"
-                        />
-                      </div>
-                      <div>
-                        <label
-                          htmlFor={`edit-reason-${req.id}`}
-                          className="block font-medium text-slate-700"
-                        >
-                          Catatan Penyesuaian (Jejak Audit)
-                        </label>
-                        <input
-                          id={`edit-reason-${req.id}`}
-                          type="text"
-                          value={editReason}
-                          onChange={(e) => setEditReason(e.target.value)}
-                          placeholder="Contoh: Penyesuaian nominal sesuai bukti asli"
-                          className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="overflow-x-auto rounded-md border border-slate-200 bg-white">
-                      <table className="w-full text-left">
-                        <thead className="bg-slate-50 text-slate-500">
-                          <tr>
-                            <th className="px-3 py-1.5">Akun</th>
-                            <th className="px-3 py-1.5 w-32">Debit</th>
-                            <th className="px-3 py-1.5 w-32">Kredit</th>
-                            <th className="px-3 py-1.5">Memo</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {editLines.map((line, idx) => (
-                            <tr key={`${line.accountId}-${idx}`}>
-                              <td className="px-3 py-1.5">
-                                <select
-                                  value={line.accountId}
-                                  onChange={(e) =>
-                                    setEditLines((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, accountId: e.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className="w-full rounded border border-slate-300 px-2 py-1"
-                                >
-                                  {context.accounts.map((acc) => (
-                                    <option key={acc.id} value={acc.id}>
-                                      {acc.code} — {acc.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="px-3 py-1.5">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={line.debit}
-                                  onChange={(e) =>
-                                    setEditLines((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx
-                                          ? {
-                                              ...item,
-                                              debit: e.target.value,
-                                              credit: e.target.value
-                                                ? ""
-                                                : item.credit,
-                                            }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className="tabular-nums w-full rounded border border-slate-300 px-2 py-1"
-                                />
-                              </td>
-                              <td className="px-3 py-1.5">
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={line.credit}
-                                  onChange={(e) =>
-                                    setEditLines((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx
-                                          ? {
-                                              ...item,
-                                              credit: e.target.value,
-                                              debit: e.target.value
-                                                ? ""
-                                                : item.debit,
-                                            }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className="tabular-nums w-full rounded border border-slate-300 px-2 py-1"
-                                />
-                              </td>
-                              <td className="px-3 py-1.5">
-                                <input
-                                  type="text"
-                                  value={line.memo}
-                                  onChange={(e) =>
-                                    setEditLines((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx
-                                          ? { ...item, memo: e.target.value }
-                                          : item,
-                                      ),
-                                    )
-                                  }
-                                  className="w-full rounded border border-slate-300 px-2 py-1"
-                                />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="tabular-nums">
-                        Debit: <strong>{formatIdr(editTotalDebit)}</strong>{" "}
-                        &bull; Kredit:{" "}
-                        <strong>{formatIdr(editTotalCredit)}</strong>{" "}
-                        {editBalanced ? "(Seimbang)" : "(Belum Seimbang)"}
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setEditingId(null)}
-                          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700"
-                        >
-                          Batal
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === req.id || !editBalanced}
-                          onClick={() =>
-                            void executeDecision(req, "EDIT_AND_APPROVE")
-                          }
-                          className="rounded-lg bg-sky-700 px-3.5 py-1.5 font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
-                        >
-                          Simpan &amp; Setujui Posting
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Inline Reject Form */}
-                {rejectingId === req.id && (
-                  <div className="space-y-2 rounded-lg border border-rose-200 bg-rose-50/70 p-4 text-xs">
-                    <label
-                      htmlFor={`reject-reason-${req.id}`}
-                      className="block font-semibold text-rose-950"
-                    >
-                      Alasan Penolakan (wajib dicatat di Jejak Audit)
-                    </label>
-                    <input
-                      id={`reject-reason-${req.id}`}
-                      type="text"
-                      value={rejectReason}
-                      onChange={(e) => setRejectReason(e.target.value)}
-                      placeholder="Contoh: Klasifikasi akun beban tidak sesuai bukti nota"
-                      className="w-full rounded-md border border-rose-300 bg-white px-3 py-1.5 text-slate-900"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRejectingId(null);
-                          setRejectReason("");
-                        }}
-                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700"
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          busyId === req.id || rejectReason.trim().length < 3
-                        }
-                        onClick={() => void executeDecision(req, "REJECT")}
-                        data-testid="confirm-reject-button"
-                        className="rounded-lg bg-rose-700 px-3.5 py-1.5 font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
-                      >
-                        Konfirmasi Tolak
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Action Buttons for PENDING requests */}
-                {req.status === "PENDING" &&
-                  editingId !== req.id &&
-                  rejectingId !== req.id && (
-                    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                  {isPending && editingId !== req.id && rejectingId !== req.id && (
+                    <div className="flex flex-col-reverse gap-2.5 border-t border-[#DADCE0] bg-[#FFFFFF] px-4 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-6">
                       <button
                         type="button"
                         disabled={busyId === req.id}
@@ -639,42 +747,45 @@ export default function GerbangPersetujuanPage() {
                           setRejectReason("");
                         }}
                         data-testid="reject-approval-button"
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        className={`${BTN_BASE} w-full border border-[#C5221F]/40 bg-[#FFFFFF] text-[#C5221F] hover:bg-[#FCE8E6]/60 sm:w-auto`}
                       >
-                        <XCircle className="h-3.5 w-3.5" />
-                        Tolak
+                        <XCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Tolak</span>
                       </button>
 
-                      {req.journalEntry && (
+                      <div className="flex flex-col-reverse gap-2.5 sm:flex-row sm:items-center">
+                        {canEditAndApprove && (
+                          <button
+                            type="button"
+                            disabled={busyId === req.id}
+                            onClick={() => startEditAndApprove(req)}
+                            data-testid="edit-approve-button"
+                            className={`${BTN_OUTLINE} w-full sm:w-auto`}
+                          >
+                            <Edit3 className="h-4 w-4 text-[#444746]" aria-hidden="true" />
+                            <span>Ubah &amp; Setujui</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           disabled={busyId === req.id}
-                          onClick={() => startEditAndApprove(req)}
-                          data-testid="edit-approve-button"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3.5 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-50 disabled:opacity-50"
+                          onClick={() => void executeDecision(req, "APPROVE")}
+                          data-testid="approve-button"
+                          className={`${BTN_BASE} w-full bg-[#1A73E8] px-6 text-[#FFFFFF] hover:bg-[#1557B0] sm:w-auto`}
                         >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Ubah &amp; Setujui
+                          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                          <span>Setujui &amp; Posting</span>
                         </button>
-                      )}
-
-                      <button
-                        type="button"
-                        disabled={busyId === req.id}
-                        onClick={() => void executeDecision(req, "APPROVE")}
-                        data-testid="approve-button"
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Setujui
-                      </button>
+                      </div>
                     </div>
                   )}
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
