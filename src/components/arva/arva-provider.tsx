@@ -36,6 +36,10 @@ interface ArvaContextValue {
   state: ArvaState;
   stateLabel: string;
   isSleeping: boolean;
+  chatOpen: boolean;
+  openChat: () => void;
+  closeChat: () => void;
+  toggleChat: () => void;
   coachingOpen: boolean;
   coaching: ArvaCoachingBubble | null;
   triggerReaction: (
@@ -68,6 +72,7 @@ export function ArvaProvider({
   const [ambientOverride, setAmbientOverrideState] = useState<ArvaState | null>(null);
   const [reactionState, setReactionState] = useState<ArvaState | null>(null);
   const [isSleeping, setIsSleeping] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [coachingOpen, setCoachingOpen] = useState(false);
   const [coaching, setCoaching] = useState<ArvaCoachingBubble | null>(null);
 
@@ -88,6 +93,28 @@ export function ArvaProvider({
 
   const dismissCoaching = useCallback(() => {
     setCoachingOpen(false);
+  }, []);
+
+  const openChat = useCallback(() => {
+    setIsSleeping(false);
+    setChatOpen(true);
+  }, []);
+
+  const closeChat = useCallback(() => {
+    setChatOpen(false);
+    setCoachingOpen(false);
+  }, []);
+
+  const toggleChat = useCallback(() => {
+    setChatOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setIsSleeping(false);
+      } else {
+        setCoachingOpen(false);
+      }
+      return next;
+    });
   }, []);
 
   const triggerReaction = useCallback(
@@ -163,6 +190,7 @@ export function ArvaProvider({
       clickToggleRef.current % 2 === 0 ? "thanks" : "greeting";
     clickToggleRef.current += 1;
 
+    setChatOpen(true);
     triggerReaction(playfulState, {
       durationMs: 4200,
       bubble: nextBubble,
@@ -192,6 +220,10 @@ export function ArvaProvider({
       state,
       stateLabel: ARVA_STATE_META[state].label,
       isSleeping,
+      chatOpen,
+      openChat,
+      closeChat,
+      toggleChat,
       coachingOpen,
       coaching,
       triggerReaction,
@@ -201,14 +233,18 @@ export function ArvaProvider({
       dismissCoaching,
     }),
     [
+      chatOpen,
+      closeChat,
       coaching,
       coachingOpen,
       dismissCoaching,
       handleCompanionClick,
       isSleeping,
+      openChat,
       setActivityState,
       setAmbientOverride,
       state,
+      toggleChat,
       triggerReaction,
     ],
   );

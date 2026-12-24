@@ -25,6 +25,7 @@ import {
 import { useEntityWorkspace } from "./entity-context";
 import { ArvaCompanion } from "./arva";
 import { usePrefersReducedMotion } from "./arva/use-arva-motion";
+import { AgentChatDrawer } from "./chat";
 import { CreateEntityModal } from "./create-entity-modal";
 import { MobileEntitySheet } from "./mobile-entity-sheet";
 import { SPRING_SNAPPY } from "./motion/primitives";
@@ -882,8 +883,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         onClose={() => setCreateModalOpen(false)}
       />
 
-      {/* Floating Arva 2D interactive companion */}
+      {/* Floating Arva 2D interactive companion & Percakapan Agen drawer */}
       <ArvaCompanion />
+      <AgentChatDrawer />
     </div>
   );
 }

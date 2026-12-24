@@ -1413,6 +1413,112 @@ async function syncAgentRunsForDecidedApproval(
       });
     }
   }
+
+  // Also append an idempotent decision outcome update to any originating Percakapan Agen thread.
+  const convRes = await client.query<{
+    id: string;
+    owner_scope: string;
+  }>(
+    `SELECT DISTINCT c.id, c.owner_scope
+     FROM agent_conversations c
+     JOIN agent_messages m ON m.conversation_id = c.id
+     LEFT JOIN agent_runs r ON r.id = m.agent_run_id AND r.entity_id = c.entity_id
+     WHERE c.entity_id = $1
+       AND (
+         m.approval_request_ids ? $2
+         OR (r.id IS NOT NULL AND r.pending_approval_ids ? $2)
+       )`,
+    [params.entityId, params.approvalId],
+  );
+  if (convRes.rows.length === 0) return;
+
+  const decidedRes = await client.query<{
+    id: string;
+    request_type: ApprovalRequestType;
+    status: ApprovalRequestStatus;
+    decision_by: string | null;
+    decision_reason: string | null;
+    entry_number: string | null;
+    period_label: string | null;
+  }>(
+    `SELECT ar.id,
+            ar.request_type,
+            ar.status,
+            ar.decision_by,
+            ar.decision_reason,
+            je.entry_number,
+            ap.label AS period_label
+     FROM approval_requests ar
+     LEFT JOIN journal_entries je ON je.id = ar.target_journal_entry_id AND je.entity_id = ar.entity_id
+     LEFT JOIN accounting_periods ap ON ap.id = ar.target_period_id AND ap.entity_id = ar.entity_id
+     WHERE ar.entity_id = $1 AND ar.id = $2
+     LIMIT 1`,
+    [params.entityId, params.approvalId],
+  );
+  const decided = decidedRes.rows[0];
+  if (!decided || decided.status === "PENDING") return;
+
+  const typeLabel: Record<ApprovalRequestType, string> = {
+    POST_JOURNAL: "Posting Jurnal",
+    CORRECTION_JOURNAL: "Jurnal Koreksi",
+    CLOSE_PERIOD: "Tutup Buku",
+    FINALIZE_TAX_SUMMARY: "Finalisasi Ringkasan Pajak",
+  };
+  const statusLabel: Record<Exclude<ApprovalRequestStatus, "PENDING">, string> = {
+    APPROVED: "Disetujui",
+    EDITED_AND_APPROVED: "Diubah & Disetujui",
+    REJECTED: "Ditolak",
+  };
+  const targetDetail = decided.entry_number
+    ? ` (${decided.entry_number})`
+    : decided.period_label
+      ? ` (${decided.period_label})`
+      : "";
+  const reasonClause = decided.decision_reason?.trim()
+    ? ` · Alasan: ${decided.decision_reason.trim()}`
+    : "";
+  const actorLabel = decided.decision_by?.trim() || params.actor;
+  const messageText = `Pembaruan Gerbang Persetujuan — **${typeLabel[decided.request_type]}${targetDetail}**: **${statusLabel[decided.status]}** oleh ${actorLabel}${reasonClause}.`;
+
+  for (const conv of convRes.rows) {
+    const existingUpdate = await client.query<{ id: string }>(
+      `SELECT id FROM agent_messages
+       WHERE conversation_id = $1
+         AND entity_id = $2
+         AND context_metadata->>'eventKind' = 'HITL_DECISION_UPDATE'
+         AND context_metadata->>'approvalId' = $3
+       LIMIT 1`,
+      [conv.id, params.entityId, decided.id],
+    );
+    if (existingUpdate.rows.length > 0) continue;
+
+    await client.query(
+      `INSERT INTO agent_messages (
+         conversation_id, entity_id, owner_scope, role, content,
+         approval_request_ids, context_metadata
+       )
+       VALUES ($1, $2, $3, 'SYSTEM', $4, $5::jsonb, $6::jsonb)`,
+      [
+        conv.id,
+        params.entityId,
+        conv.owner_scope,
+        messageText,
+        JSON.stringify([decided.id]),
+        JSON.stringify({
+          eventKind: "HITL_DECISION_UPDATE",
+          approvalId: decided.id,
+          approvalStatus: decided.status,
+          decisionBy: actorLabel,
+        }),
+      ],
+    );
+    await client.query(
+      `UPDATE agent_conversations
+       SET last_message_at = now(), updated_at = now()
+       WHERE id = $1 AND entity_id = $2`,
+      [conv.id, params.entityId],
+    );
+  }
 }
 
 export async function decideApprovalRequest(

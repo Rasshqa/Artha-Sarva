@@ -28,6 +28,7 @@ export function ArvaCompanion() {
   const {
     state,
     stateLabel,
+    chatOpen,
     coachingOpen,
     coaching,
     handleCompanionClick,
@@ -35,7 +36,7 @@ export function ArvaCompanion() {
   } = useArva();
 
   useEffect(() => {
-    if (!coachingOpen) return;
+    if (!coachingOpen || chatOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         dismissCoaching();
@@ -43,7 +44,7 @@ export function ArvaCompanion() {
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [coachingOpen, dismissCoaching]);
+  }, [coachingOpen, chatOpen, dismissCoaching]);
 
   const meta = ARVA_STATE_META[state];
 
@@ -53,7 +54,7 @@ export function ArvaCompanion() {
       className="pointer-events-none fixed bottom-[96px] left-3 z-20 flex flex-col items-start gap-2 lg:right-5 lg:bottom-5 lg:left-auto lg:items-end"
     >
       <AnimatePresence>
-        {coachingOpen && coaching && (
+        {!chatOpen && coachingOpen && coaching && (
           <motion.aside
             role="status"
             aria-live="polite"
@@ -106,7 +107,7 @@ export function ArvaCompanion() {
           onClick={handleCompanionClick}
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.94 }}
-          aria-label={`Arva (${stateLabel}). Klik untuk tips pembukuan`}
+          aria-label={`Arva (${stateLabel}). Klik untuk membuka Percakapan Agen`}
           title={`Arva: ${stateLabel}`}
           className="drive-pill-shadow group relative inline-flex h-14 w-14 items-center justify-center rounded-full border border-[#DADCE0] bg-[#FFFFFF]/95 p-1 backdrop-blur-xs transition-colors hover:border-[#8AB4F8] focus-visible:outline-2 focus-visible:outline-[#0B57D0] lg:h-[78px] lg:w-[78px] lg:p-1"
         >

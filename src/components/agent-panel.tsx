@@ -17,10 +17,12 @@ import {
 } from "lucide-react";
 import { useArvaOptional } from "@/components/arva";
 import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { CONVERSATION_UPDATED_EVENT } from "@/components/chat";
 import { AgentPipelineVisualizer, SPRING_GENTLE } from "@/components/motion";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateTimeId } from "@/lib/format";
 import type {
+  AgentConversationSummary,
   AgentRun,
   AgentRunTriggerMode,
   AgentStreamEvent,
@@ -111,6 +113,7 @@ export function AgentPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [latestThread, setLatestThread] = useState<AgentConversationSummary | null>(null);
 
   const [liveMode, setLiveMode] = useState<"LIVE" | "STUB" | null>(null);
   const [liveModelId, setLiveModelId] = useState<string | null>(null);
@@ -142,9 +145,26 @@ export function AgentPanel({
     }
   }, [entityId]);
 
+  const fetchLatestThread = useCallback(async () => {
+    if (!entityId) return;
+    try {
+      const res = await fetch(`/api/entities/${entityId}/conversations?limit=1`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        conversations?: AgentConversationSummary[];
+      };
+      setLatestThread(data.conversations?.[0] ?? null);
+    } catch {
+      // Non-blocking thread preview load
+    }
+  }, [entityId]);
+
   useEffect(() => {
     setRuns([]);
     setSelectedRunId(null);
+    setLatestThread(null);
     setLiveSteps([]);
     setLivePlan([]);
     setLiveApprovalIds([]);
@@ -155,7 +175,21 @@ export function AgentPanel({
     setLiveFallbackReason(null);
     setErrorMsg(null);
     void fetchRuns();
-  }, [fetchRuns]);
+    void fetchLatestThread();
+  }, [fetchRuns, fetchLatestThread]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ entityId?: string }>).detail;
+      if (detail?.entityId === entityId) {
+        void fetchLatestThread();
+        void fetchRuns();
+      }
+    };
+    window.addEventListener(CONVERSATION_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(CONVERSATION_UPDATED_EVENT, handler);
+  }, [entityId, fetchLatestThread, fetchRuns]);
 
   const executeAgent = async (
     triggerMode: AgentRunTriggerMode,
@@ -417,6 +451,32 @@ export function AgentPanel({
               persetujuan Anda di Gerbang Persetujuan sebelum memposting.
             </p>
           </div>
+        </div>
+
+        {/* Compact Synced Percakapan Agen Link */}
+        <div
+          data-testid="agent-panel-chat-sync"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] px-3.5 py-2.5"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5F6368]">
+              Percakapan Agen Tersinkronisasi
+            </p>
+            <p className="truncate text-[12px] font-medium text-[#1F1F1F]">
+              {latestThread
+                ? `${latestThread.title} (${latestThread.messageCount} pesan)`
+                : "Belum ada utas Percakapan Agen untuk Entitas ini."}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-chat-from-agent-panel"
+            onClick={() => arva?.openChat()}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-[#8AB4F8] bg-[#FFFFFF] px-3.5 py-1.5 text-[12px] font-semibold text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Buka Chat</span>
+          </button>
         </div>
 
         {/* One-Click Workflow Button */}

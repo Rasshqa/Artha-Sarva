@@ -1218,6 +1218,534 @@ function buildStubPlanSteps(instruction: string): string[] {
   ];
 }
 
+function buildChatPlanSteps(
+  instruction: string,
+  attachedDocuments: SourceDocument[],
+): string[] {
+  const steps: string[] = [];
+  if (attachedDocuments.length > 0) {
+    const hasBank = attachedDocuments.some((d) => d.documentType === "BANK_STATEMENT");
+    const hasNonBank = attachedDocuments.some((d) => d.documentType !== "BANK_STATEMENT");
+    if (hasNonBank) {
+      steps.push("Periksa Dokumen Sumber terlampir, hasil OCR, dan cek potensi duplikasi.");
+    }
+    if (hasBank) {
+      steps.push("Parse Mutasi Bank terlampir dan jalankan Rekonsiliasi Bank.");
+    }
+  }
+  const lower = instruction.toLowerCase();
+  if (lower.includes("koreksi") || lower.includes("perbaiki") || lower.includes("balik")) {
+    steps.push("Siapkan usulan Jurnal Koreksi di Gerbang Persetujuan (HITL).");
+  } else if (lower.includes("tutup buku") || lower.includes("close period") || lower.includes("kunci periode")) {
+    steps.push("Periksa Laporan Keuangan & Anomali lalu ajukan Tutup Buku (HITL).");
+  } else if (
+    (lower.includes("finalisasi") && lower.includes("pajak")) ||
+    lower.includes("kunci pajak")
+  ) {
+    steps.push("Hitung Ringkasan Pajak & ajukan finalisasi ke Gerbang Persetujuan (HITL).");
+  } else if (
+    lower.includes("pajak") ||
+    lower.includes("pph") ||
+    lower.includes("ppn") ||
+    lower.includes("regulasi") ||
+    lower.includes("pp 55") ||
+    lower.includes("uu hpp")
+  ) {
+    steps.push("Hitung Ringkasan Pajak deterministik dan cari sitasi regulasi terkait.");
+  } else if (
+    lower.includes("anomali") ||
+    lower.includes("rekonsiliasi") ||
+    lower.includes("mutasi") ||
+    lower.includes("selisih") ||
+    lower.includes("duplikat")
+  ) {
+    steps.push("Jalankan Rekonsiliasi Bank dan deteksi 5 kelas Anomali.");
+  } else if (
+    lower.includes("kas") ||
+    lower.includes("saldo") ||
+    lower.includes("laba") ||
+    lower.includes("rugi") ||
+    lower.includes("neraca") ||
+    lower.includes("laporan") ||
+    lower.includes("omzet") ||
+    lower.includes("aset") ||
+    lower.includes("beban") ||
+    lower.includes("pendapatan")
+  ) {
+    steps.push("Susun Laporan Keuangan SAK EMKM dari Buku Besar.");
+  } else if (attachedDocuments.length === 0) {
+    steps.push("Baca konteks Entitas, Daftar Akun, dan Buku Besar terbaru.");
+  }
+  if (
+    attachedDocuments.some((d) => d.documentType !== "BANK_STATEMENT") &&
+    !lower.includes("draf saja") &&
+    !lower.includes("jangan ajukan")
+  ) {
+    steps.push("Buat Draf Jurnal seimbang dan ajukan ke Gerbang Persetujuan (HITL).");
+  }
+  return steps.length > 0
+    ? steps
+    : ["Tinjau Buku Besar dan siapkan jawaban terverifikasi."];
+}
+
+async function runDeterministicChatTurn(params: {
+  entityId: string;
+  instruction: string;
+  attachedDocuments: SourceDocument[];
+  activePeriodId?: string | null;
+  currentRoute?: string | null;
+  tools: ReturnType<typeof buildAgentTools>;
+  rec: ToolRecorderContext;
+  onTextDelta?: (delta: string) => void;
+}): Promise<{ planSteps: string[]; summary: string }> {
+  const {
+    entityId,
+    instruction,
+    attachedDocuments,
+    activePeriodId,
+    currentRoute,
+    tools,
+    rec,
+    onTextDelta,
+  } = params;
+  const lower = instruction.toLowerCase();
+  const planSteps = buildChatPlanSteps(instruction, attachedDocuments);
+
+  rec.onEvent?.({ type: "plan", runId: rec.runId, steps: planSteps });
+  await query(
+    `UPDATE agent_runs SET plan_steps = $1::jsonb WHERE id = $2`,
+    [JSON.stringify(planSteps), rec.runId],
+  );
+
+  const ctx = await getEntityContext(entityId);
+  if (!ctx) throw new LedgerError("Entitas tidak ditemukan", 404);
+  const selectedPeriod =
+    (activePeriodId
+      ? ctx.periods.find((p) => p.id === activePeriodId)
+      : undefined) ??
+    ctx.periods.find((p) => p.status === "TERBUKA") ??
+    ctx.periods[0];
+  const openPeriod =
+    (selectedPeriod?.status === "TERBUKA" ? selectedPeriod : undefined) ??
+    ctx.periods.find((p) => p.status === "TERBUKA") ??
+    selectedPeriod;
+  const execOpts = { toolCallId: "chat-stub", messages: [] };
+  const replySections: string[] = [];
+
+  if (currentRoute) {
+    replySections.push(
+      `Konteks aktif: **${ctx.entity.name}** (${ctx.entity.taxStatus === "PKP" ? "PKP" : "Non-PKP"}) · Periode **${selectedPeriod?.label ?? "-"}** · Layar \`${currentRoute}\`.`,
+    );
+  }
+
+  // 1. Handle attached Dokumen Sumber in the same turn
+  let handledAttachmentDraft = false;
+  if (attachedDocuments.length > 0) {
+    const accountsByCode = new Map(ctx.accounts.map((a) => [a.code, a]));
+    const bankDocs = attachedDocuments.filter((d) => d.documentType === "BANK_STATEMENT");
+    const nonBankDocs = attachedDocuments.filter((d) => d.documentType !== "BANK_STATEMENT");
+
+    if (bankDocs.length > 0) {
+      const bankLines: string[] = [];
+      for (const bankDoc of bankDocs) {
+        const parsed = await tools.parse_bank_statement.execute(
+          { documentId: bankDoc.id },
+          execOpts,
+        );
+        const countText =
+          typeof parsed.parsedCount === "number"
+            ? `${parsed.parsedCount} baris Mutasi Bank baru diparse`
+            : `${parsed.totalMutations ?? 0} baris Mutasi Bank siap direkonsiliasi`;
+        bankLines.push(`- **${bankDoc.fileName}**: ${countText}.`);
+      }
+      const recon = await tools.reconcile_bank_mutations.execute({}, execOpts);
+      replySections.push(
+        [
+          "### Mutasi Bank Terlampir",
+          ...bankLines,
+          `Hasil Rekonsiliasi Bank: **${recon.matched}** cocok, **${recon.mismatched}** selisih, **${recon.unmatched}** belum cocok (total ${recon.total} mutasi).`,
+        ].join("\n"),
+      );
+    }
+
+    if (nonBankDocs.length > 0) {
+      await tools.list_chart_of_accounts.execute({}, execOpts);
+      const refreshedDocs: SourceDocument[] = [];
+      for (const doc of nonBankDocs) {
+        if (doc.status === "UPLOADED") {
+          await tools.extract_source_document.execute({ documentId: doc.id }, execOpts);
+        }
+        const allDocs = await listSourceDocuments(entityId);
+        const updated = allDocs.find((d) => d.id === doc.id) ?? doc;
+        refreshedDocs.push(updated);
+      }
+
+      const dupResult = await tools.check_duplicate_documents.execute({}, execOpts);
+      const existingJournals = await listJournalEntries(entityId);
+      const journaledDocIds = new Set(
+        existingJournals
+          .map((j) => j.sourceDocumentId)
+          .filter((id): id is string => Boolean(id)),
+      );
+      const createdDraftIds: string[] = [];
+      const docSummaryLines: string[] = [];
+      const shouldOnlyDraft =
+        lower.includes("draf saja") || lower.includes("jangan ajukan");
+
+      for (const doc of refreshedDocs) {
+        const ex = doc.extractedData;
+        const pct = Math.round((doc.confidenceScore ?? 0) * 100);
+        if (!ex) {
+          docSummaryLines.push(`- **${doc.fileName}** (status: ${doc.status})`);
+          continue;
+        }
+        const lowNote =
+          ex.lowConfidenceFields.length > 0
+            ? ` · Bidang perlu dicek: ${ex.lowConfidenceFields.join(", ")}`
+            : "";
+        docSummaryLines.push(
+          `- **${doc.fileName}** — Pemasok: **${ex.vendor}**, Tanggal: ${ex.documentDate}, Total: **${formatRp(ex.totalAmount)}** (keyakinan ${pct}%${lowNote}).`,
+        );
+
+        if (
+          openPeriod &&
+          openPeriod.status === "TERBUKA" &&
+          !journaledDocIds.has(doc.id)
+        ) {
+          const lines = buildDraftLinesForDocument({
+            doc,
+            taxStatus: ctx.entity.taxStatus,
+            accountsByCode,
+            fallbackAccounts: ctx.accounts,
+          });
+          if (lines) {
+            const docDate = ex.documentDate;
+            const entryDate =
+              docDate >= openPeriod.startDate && docDate <= openPeriod.endDate
+                ? docDate
+                : openPeriod.endDate;
+            const created = await tools.create_draft_journal.execute(
+              {
+                periodId: openPeriod.id,
+                entryDate,
+                description: `Beban ${ex.vendor} (${ex.invoiceNumber || doc.fileName})`.slice(0, 280),
+                rationale: `Dibuat dari lampiran Percakapan Agen: ${doc.fileName} (keyakinan ${pct}%).`,
+                sourceDocumentId: doc.id,
+                lines,
+              },
+              execOpts,
+            );
+            createdDraftIds.push(created.journalId);
+            handledAttachmentDraft = true;
+            docSummaryLines.push(
+              `  - Draf Jurnal **${created.entryNumber}** seimbang (${formatRp(created.totalDebit)}) telah disiapkan.`,
+            );
+          }
+        }
+      }
+
+      if (createdDraftIds.length > 0 && !shouldOnlyDraft) {
+        await tools.request_post_journals.execute(
+          {
+            journalEntryIds: createdDraftIds,
+            rationale:
+              "Pengajuan posting Draf Jurnal dari Dokumen Sumber yang dilampirkan di Percakapan Agen.",
+          },
+          execOpts,
+        );
+        docSummaryLines.push(
+          "- Status: menunggu keputusan Anda di **Gerbang Persetujuan** (`PENDING`). Buku Besar belum berubah.",
+        );
+      }
+      if (dupResult.duplicateCount > 0) {
+        docSummaryLines.push(
+          `- Peringatan: terdeteksi **${dupResult.duplicateCount}** potensi duplikat Dokumen Sumber.`,
+        );
+      }
+
+      replySections.push(
+        ["### Bukti Dokumen Sumber Terlampir", ...docSummaryLines].join("\n"),
+      );
+    }
+  }
+
+  // 2. Handle explicit HITL state-mutating requests (always pause at Gerbang Persetujuan)
+  if (lower.includes("koreksi") || lower.includes("perbaiki") || lower.includes("balik")) {
+    await tools.detect_ledger_anomalies.execute({}, execOpts);
+    const posted = await listJournalEntries(entityId, "POSTED");
+    const target = posted[0];
+    if (target && openPeriod && openPeriod.status === "TERBUKA") {
+      await tools.request_correction_journal.execute(
+        {
+          originalJournalId: target.id,
+          periodId: openPeriod.id,
+          entryDate: openPeriod.endDate,
+          description: `Koreksi pembalik atas ${target.entryNumber}`,
+          rationale: instruction.slice(0, 500) || "Usulan Jurnal Koreksi dari Percakapan Agen.",
+          lines: buildReversalLines(target),
+        },
+        execOpts,
+      );
+      replySections.push(
+        `### Usulan Jurnal Koreksi\nJurnal Terposting **${target.entryNumber}** tetap tidak diubah (immutable). Usulan **Jurnal Koreksi** pembalik telah dikirim ke **Gerbang Persetujuan** berstatus \`PENDING\` untuk Anda tinjau.`,
+      );
+    } else {
+      replySections.push(
+        "Belum ditemukan **Jurnal Terposting** pada **Periode Akuntansi** terbuka untuk dikoreksi.",
+      );
+    }
+  } else if (
+    lower.includes("tutup buku") ||
+    lower.includes("close period") ||
+    lower.includes("kunci periode")
+  ) {
+    await tools.detect_ledger_anomalies.execute({}, execOpts);
+    const statements = await tools.generate_financial_statements.execute(
+      { periodId: openPeriod?.id },
+      execOpts,
+    );
+    await tools.calculate_preliminary_tax.execute(
+      { periodId: openPeriod?.id },
+      execOpts,
+    );
+    if (openPeriod && openPeriod.status === "TERBUKA") {
+      await tools.request_close_period.execute(
+        {
+          periodId: openPeriod.id,
+          rationale:
+            instruction.slice(0, 500) || "Pengajuan Tutup Buku dari Percakapan Agen.",
+        },
+        execOpts,
+      );
+      replySections.push(
+        `### Pengajuan Tutup Buku (${openPeriod.label})\nLaba Bersih: **${formatRp(statements.netIncome)}** · Total Aset: **${formatRp(statements.totalAssets)}** (${statements.isBalanced ? "Neraca Seimbang" : "Tidak Seimbang"}).\n\nPengajuan **Tutup Buku** telah masuk ke **Gerbang Persetujuan** berstatus \`PENDING\`. Periode tetap **Terbuka** sampai Anda menyetujuinya.`,
+      );
+    } else {
+      replySections.push(
+        "Tidak ada **Periode Akuntansi** berstatus Terbuka yang perlu ditutup.",
+      );
+    }
+  } else if (
+    (lower.includes("finalisasi") && lower.includes("pajak")) ||
+    lower.includes("kunci pajak")
+  ) {
+    const tax = await tools.calculate_preliminary_tax.execute(
+      { periodId: selectedPeriod?.id },
+      execOpts,
+    );
+    const reg = await tools.search_tax_regulation.execute(
+      {
+        query:
+          ctx.entity.taxStatus === "PKP"
+            ? "PPN PKP UU HPP"
+            : "PPh Final UMKM PP 55 2022",
+      },
+      execOpts,
+    );
+    await tools.request_finalize_tax_summary.execute(
+      {
+        periodId: selectedPeriod?.id,
+        rationale:
+          instruction.slice(0, 500) ||
+          "Pengajuan finalisasi Ringkasan Pajak dari Percakapan Agen.",
+      },
+      execOpts,
+    );
+    replySections.push(
+      `### Pengajuan Finalisasi Ringkasan Pajak\nPeriode **${tax.periodLabel}** · Pajak terutang: **${formatRp(tax.netTaxPayable)}** · Sitasi: ${reg.citations.map((c) => c.code).join(", ") || "-"}.\n\nPengajuan telah dikirim ke **Gerbang Persetujuan** (\`PENDING\`). Status pajak belum final sebelum disetujui.`,
+    );
+  } else if (
+    !handledAttachmentDraft &&
+    (lower.includes("ajukan") ||
+      lower.includes("posting") ||
+      lower.includes("setujui"))
+  ) {
+    const draftsRes = await tools.list_journal_entries.execute(
+      { status: "DRAFT" },
+      execOpts,
+    );
+    if (draftsRes.count > 0) {
+      const draftIds = draftsRes.entries.map((e) => e.id);
+      await tools.request_post_journals.execute(
+        {
+          journalEntryIds: draftIds,
+          rationale:
+            instruction.slice(0, 500) ||
+            "Pengajuan posting Draf Jurnal dari Percakapan Agen.",
+        },
+        execOpts,
+      );
+      replySections.push(
+        `### Pengajuan Posting Draf Jurnal\n**${draftIds.length} Draf Jurnal** diajukan ke **Gerbang Persetujuan** (\`PENDING\`). Tidak ada jurnal yang diposting otomatis ke **Buku Besar**.`,
+      );
+    } else if (attachedDocuments.length === 0) {
+      const statements = await tools.generate_financial_statements.execute(
+        { periodId: selectedPeriod?.id },
+        execOpts,
+      );
+      replySections.push(
+        `Saat ini tidak ada **Draf Jurnal** baru yang menunggu diajukan. Posisi **${statements.periodLabel}**: Laba Bersih **${formatRp(statements.netIncome)}**, Total Aset **${formatRp(statements.totalAssets)}**.`,
+      );
+    }
+  } else if (
+    lower.includes("pajak") ||
+    lower.includes("pph") ||
+    lower.includes("ppn") ||
+    lower.includes("regulasi") ||
+    lower.includes("pp 55") ||
+    lower.includes("uu hpp") ||
+    lower.includes("omzet")
+  ) {
+    const tax = await tools.calculate_preliminary_tax.execute(
+      { periodId: selectedPeriod?.id },
+      execOpts,
+    );
+    const reg = await tools.search_tax_regulation.execute(
+      {
+        query:
+          ctx.entity.taxStatus === "PKP"
+            ? "PPN masukan keluaran UU HPP"
+            : "PPh Final UMKM 0.5% PP 55/2022",
+      },
+      execOpts,
+    );
+    const citations = reg.citations
+      .slice(0, 3)
+      .map((c) => `- **${c.code}**: ${c.title}`)
+      .join("\n");
+    replySections.push(
+      [
+        `### Ringkasan Pajak (${tax.periodLabel})`,
+        `- Rezim: **${tax.taxRegime === "PPN_PKP" ? "PPN PKP" : "PPh Final UMKM 0,5%"}**`,
+        `- Status: **${tax.status}**`,
+        `- Estimasi Pajak Terutang: **${formatRp(tax.netTaxPayable)}**`,
+        citations ? `\n**Sitasi Regulasi:**\n${citations}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  } else if (
+    lower.includes("anomali") ||
+    lower.includes("rekonsiliasi") ||
+    lower.includes("mutasi") ||
+    lower.includes("selisih") ||
+    lower.includes("duplikat")
+  ) {
+    const recon = await tools.reconcile_bank_mutations.execute({}, execOpts);
+    const anom = await tools.detect_ledger_anomalies.execute({}, execOpts);
+    const anomLines = anom.anomalies
+      .slice(0, 4)
+      .map((a) => `- [${a.severity}] ${a.title}`);
+    replySections.push(
+      [
+        "### Rekonsiliasi Bank & Deteksi Anomali",
+        `- Mutasi Bank: **${recon.matched}** cocok, **${recon.mismatched}** selisih, **${recon.unmatched}** belum cocok (total ${recon.total}).`,
+        `- Anomali terbuka: **${anom.openCount}** dari ${anom.totalAnomalies} temuan.`,
+        ...(anomLines.length > 0 ? ["", "**Sorotan Temuan:**", ...anomLines] : []),
+      ].join("\n"),
+    );
+  } else if (
+    lower.includes("akun") ||
+    lower.includes("coa") ||
+    lower.includes("daftar akun")
+  ) {
+    const coa = await tools.list_chart_of_accounts.execute({}, execOpts);
+    const preview = coa.accounts
+      .slice(0, 8)
+      .map((a) => `- \`${a.code}\` ${a.name} (${a.category})`)
+      .join("\n");
+    replySections.push(
+      `### Daftar Akun SAK EMKM\nTotal **${coa.accounts.length} akun aktif** untuk **${coa.entityName}**:\n${preview}${coa.accounts.length > 8 ? `\n- ...dan ${coa.accounts.length - 8} akun lainnya.` : ""}`,
+    );
+  } else if (
+    lower.includes("dokumen") &&
+    attachedDocuments.length === 0
+  ) {
+    const docsRes = await tools.list_source_documents.execute({}, execOpts);
+    const preview = docsRes.documents
+      .slice(0, 5)
+      .map((d) => `- **${d.fileName}** (${d.documentType} · ${d.status})`)
+      .join("\n");
+    replySections.push(
+      docsRes.count > 0
+        ? `### Daftar Dokumen Sumber\nDitemukan **${docsRes.count} Dokumen Sumber**:\n${preview}`
+        : "Belum ada **Dokumen Sumber** yang diunggah untuk Entitas ini.",
+    );
+  } else if (
+    lower.includes("jurnal") &&
+    !handledAttachmentDraft &&
+    attachedDocuments.length === 0
+  ) {
+    const jRes = await tools.list_journal_entries.execute({ limit: 10 }, execOpts);
+    const preview = jRes.entries
+      .slice(0, 5)
+      .map(
+        (e) =>
+          `- \`${e.entryNumber}\` ${e.description} — **${formatRp(e.totalDebit)}** (${e.status})`,
+      )
+      .join("\n");
+    replySections.push(
+      `### Ringkasan Jurnal (${jRes.totalAvailable} entri)\n${preview || "Belum ada jurnal pada Entitas ini."}`,
+    );
+  } else if (
+    attachedDocuments.length === 0 ||
+    lower.includes("kas") ||
+    lower.includes("saldo") ||
+    lower.includes("laba") ||
+    lower.includes("rugi") ||
+    lower.includes("neraca") ||
+    lower.includes("laporan") ||
+    lower.includes("aset") ||
+    lower.includes("beban") ||
+    lower.includes("pendapatan")
+  ) {
+    const statements = await tools.generate_financial_statements.execute(
+      { periodId: selectedPeriod?.id },
+      execOpts,
+    );
+    await tools.list_accounting_periods.execute({}, execOpts);
+    replySections.push(
+      [
+        `### Ringkasan Laporan Keuangan (${statements.periodLabel})`,
+        `- Saldo Kas/Bank Terposting: **${formatRp(ctx.cashBalance)}**`,
+        `- Laba Bersih: **${formatRp(statements.netIncome)}**`,
+        `- Total Aset: **${formatRp(statements.totalAssets)}**`,
+        `- Total Liabilitas & Ekuitas: **${formatRp(statements.totalLiabilitiesAndEquity)}**`,
+        `- Status Neraca: **${statements.isBalanced ? "Seimbang" : "Tidak Seimbang"}**`,
+        `- Gerbang Persetujuan menunggu: **${ctx.pendingApprovalCount}** · Anomali terbuka: **${ctx.openAnomalyCount}**`,
+      ].join("\n"),
+    );
+  }
+
+  const finalText = replySections.join("\n\n").trim();
+  if (onTextDelta && finalText) {
+    const chunks = finalText.match(/.{1,48}(\s|$)|\S+/g) ?? [finalText];
+    for (const chunk of chunks) {
+      onTextDelta(chunk);
+    }
+  }
+  return {
+    planSteps,
+    summary: finalText,
+  };
+}
+
+export interface RunAgentOptions {
+  triggerMode?: AgentRunTriggerMode;
+  instruction?: string;
+  actor?: string;
+  chatMode?: boolean;
+  conversationHistoryPrompt?: string;
+  attachedDocuments?: SourceDocument[];
+  currentRoute?: string | null;
+  activePeriodId?: string | null;
+  onEvent?: (event: AgentStreamEvent) => void;
+  onTextDelta?: (delta: string) => void;
+  timeoutMs?: number;
+  maxRetries?: number;
+  retryBaseDelayMs?: number;
+}
+
 async function runDeterministicStubWorkflow(params: {
   entityId: string;
   instruction: string;
@@ -1483,15 +2011,6 @@ async function runDeterministicStubWorkflow(params: {
   };
 }
 
-export interface RunAgentOptions {
-  triggerMode?: AgentRunTriggerMode;
-  instruction?: string;
-  onEvent?: (event: AgentStreamEvent) => void;
-  timeoutMs?: number;
-  maxRetries?: number;
-  retryBaseDelayMs?: number;
-}
-
 export async function runAgentOrchestrator(
   entityId: string,
   options: RunAgentOptions = {},
@@ -1513,6 +2032,7 @@ export async function runAgentOrchestrator(
   const timeoutMs = resolveAgentTimeoutMs(options.timeoutMs);
   const maxRetries = resolveAgentMaxRetries(options.maxRetries);
 
+  const runActor = options.actor?.trim() || AGENT_ACTOR;
   const createRes = await query<AgentRunRow>(
     `INSERT INTO agent_runs (
        entity_id, trigger_mode, instruction, adapter_mode, model_id, status, actor
@@ -1525,7 +2045,7 @@ export async function runAgentOrchestrator(
       instruction,
       initialAdapterMode,
       resolvedModelId,
-      AGENT_ACTOR,
+      runActor,
     ],
   );
   const runId = createRes.rows[0].id;
@@ -1562,14 +2082,29 @@ export async function runAgentOrchestrator(
     let summary = "";
 
     if (adapter.isStub) {
-      const stubResult = await runDeterministicStubWorkflow({
-        entityId,
-        instruction,
-        tools,
-        rec,
-      });
-      planSteps = stubResult.planSteps;
-      summary = stubResult.summary;
+      if (options.chatMode) {
+        const chatResult = await runDeterministicChatTurn({
+          entityId,
+          instruction,
+          attachedDocuments: options.attachedDocuments ?? [],
+          activePeriodId: options.activePeriodId,
+          currentRoute: options.currentRoute,
+          tools,
+          rec,
+          onTextDelta: options.onTextDelta,
+        });
+        planSteps = chatResult.planSteps;
+        summary = chatResult.summary;
+      } else {
+        const stubResult = await runDeterministicStubWorkflow({
+          entityId,
+          instruction,
+          tools,
+          rec,
+        });
+        planSteps = stubResult.planSteps;
+        summary = stubResult.summary;
+      }
     } else {
       const deadlineAt = Date.now() + timeoutMs;
       try {
@@ -1597,11 +2132,38 @@ export async function runAgentOrchestrator(
         };
 
         const systemPrompt = buildAgentSystemPrompt(ctx);
+        const contextExtras: string[] = [];
+        if (options.currentRoute) {
+          contextExtras.push(`Layar saat ini: ${options.currentRoute}`);
+        }
+        if (options.activePeriodId) {
+          const p = ctx.periods.find((item) => item.id === options.activePeriodId);
+          if (p) contextExtras.push(`Periode aktif pengguna: ${p.label} (${p.startDate} s.d. ${p.endDate}, ${p.status})`);
+        }
+        if (options.attachedDocuments && options.attachedDocuments.length > 0) {
+          const docLines = options.attachedDocuments.map(
+            (d) =>
+              `- id=${d.id} file="${d.fileName}" tipe=${d.documentType} status=${d.status} vendor="${d.extractedData?.vendor ?? "-"}" total=${d.extractedData?.totalAmount ?? 0}`,
+          );
+          contextExtras.push(
+            `Dokumen Sumber terlampir pada giliran ini:\n${wrapUntrustedText("attached_documents", docLines.join("\n"))}`,
+          );
+        }
+        if (options.conversationHistoryPrompt?.trim()) {
+          contextExtras.push(
+            `Riwayat Percakapan Agen sebelumnya:\n${wrapUntrustedText("conversation_history", options.conversationHistoryPrompt)}`,
+          );
+        }
+        const liveInstructionPrompt = [
+          ...contextExtras,
+          wrapUntrustedText("user_instruction", instruction),
+        ].join("\n\n");
+
         const planResult = await withTimeoutAndRetry(
           ({ signal }) =>
             adapter.generateStructured({
               system: systemPrompt,
-              prompt: buildDynamicPlanPrompt(planningSnapshot, instruction),
+              prompt: buildDynamicPlanPrompt(planningSnapshot, liveInstructionPrompt),
               schema: dynamicPlanSchema,
               fallback: { steps: [] },
               abortSignal: signal,
@@ -1624,7 +2186,7 @@ export async function runAgentOrchestrator(
           ({ signal }) =>
             adapter.runAgentLoop({
               system: systemPrompt,
-              prompt: wrapUntrustedText("user_instruction", instruction),
+              prompt: liveInstructionPrompt,
               tools,
               maxSteps: 12,
               abortSignal: signal,
@@ -1642,6 +2204,12 @@ export async function runAgentOrchestrator(
           (rec.pendingApprovalIds.size > 0
             ? `Agen Pembukuan berhenti di Gerbang Persetujuan (${rec.pendingApprovalIds.size} pengajuan PENDING).`
             : "Agen Pembukuan selesai menjalankan instruksi.");
+        if (options.onTextDelta && summary) {
+          const chunks = summary.match(/.{1,48}(\s|$)|\S+/g) ?? [summary];
+          for (const chunk of chunks) {
+            options.onTextDelta(chunk);
+          }
+        }
       } catch (liveErr) {
         fallbackUsed = true;
         finalAdapterMode = "STUB";
@@ -1679,14 +2247,29 @@ export async function runAgentOrchestrator(
           });
         });
 
-        const stubResult = await runDeterministicStubWorkflow({
-          entityId,
-          instruction,
-          tools,
-          rec,
-        });
-        planSteps = stubResult.planSteps;
-        summary = `[Fallback Deterministik] Inferensi live (${resolvedModelId}) tidak tersedia sehingga alur aman dijalankan secara deterministik. ${stubResult.summary}`;
+        if (options.chatMode) {
+          const chatFallback = await runDeterministicChatTurn({
+            entityId,
+            instruction,
+            attachedDocuments: options.attachedDocuments ?? [],
+            activePeriodId: options.activePeriodId,
+            currentRoute: options.currentRoute,
+            tools,
+            rec,
+            onTextDelta: options.onTextDelta,
+          });
+          planSteps = chatFallback.planSteps;
+          summary = `[Fallback Deterministik] Inferensi live (${resolvedModelId}) tidak tersedia sehingga alur aman dijalankan secara deterministik.\n\n${chatFallback.summary}`;
+        } else {
+          const stubResult = await runDeterministicStubWorkflow({
+            entityId,
+            instruction,
+            tools,
+            rec,
+          });
+          planSteps = stubResult.planSteps;
+          summary = `[Fallback Deterministik] Inferensi live (${resolvedModelId}) tidak tersedia sehingga alur aman dijalankan secara deterministik. ${stubResult.summary}`;
+        }
       }
     }
 
