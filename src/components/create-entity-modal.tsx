@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, Info } from "lucide-react";
 import type { TaxStatus, TaxpayerType } from "@/types/domain";
 import { useEntityWorkspace } from "./entity-context";
+import { ResponsiveSheet } from "./ui/responsive-sheet";
 
 export function CreateEntityModal({
   open,
@@ -15,12 +16,16 @@ export function CreateEntityModal({
   const { createEntity } = useEntityWorkspace();
   const [name, setName] = useState("");
   const [taxStatus, setTaxStatus] = useState<TaxStatus>("NON_PKP");
-  const [taxpayerType, setTaxpayerType] = useState<TaxpayerType>("ORANG_PRIBADI");
+  const [taxpayerType, setTaxpayerType] =
+    useState<TaxpayerType>("ORANG_PRIBADI");
   const [businessType, setBusinessType] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) return null;
+  function handleClose() {
+    setError(null);
+    onClose();
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -46,65 +51,43 @@ export function CreateEntityModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-entity-title"
+    <ResponsiveSheet
+      open={open}
+      onClose={handleClose}
+      title="Tambah Entitas UMKM"
+      description="Daftar Akun standar SAK EMKM dan Periode Akuntansi terbuka akan dibuat otomatis."
+      maxWidthClass="max-w-[460px]"
     >
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2
-              id="create-entity-title"
-              className="text-lg font-semibold text-slate-900"
-            >
-              Tambah Entitas UMKM
-            </h2>
-            <p className="mt-1 text-xs text-slate-600">
-              Daftar Akun standar SAK EMKM dan Periode Akuntansi terbuka akan
-              dibuat otomatis.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup dialog"
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="entity-name-input"
+            className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#1F1F1F]"
           >
-            <X className="h-5 w-5" />
-          </button>
+            Nama Entitas
+          </label>
+          <input
+            id="entity-name-input"
+            data-testid="entity-name-input"
+            type="text"
+            required
+            minLength={2}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Contoh: Toko Kue Harapan (Demo)"
+            className="min-h-[48px] w-full rounded-lg border border-[#747775] bg-[#FFFFFF] px-3 text-[14px] text-[#1F1F1F] placeholder:text-[#5F6368] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px]"
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-          <div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.3fr_1fr]">
+          <div className="flex flex-col gap-1.5">
             <label
-              htmlFor="entity-name-input"
-              className="block text-sm font-medium text-slate-700"
+              htmlFor="entity-tax-status"
+              className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#1F1F1F]"
             >
-              Nama Entitas
+              Status Pajak
             </label>
-            <input
-              id="entity-name-input"
-              data-testid="entity-name-input"
-              type="text"
-              required
-              minLength={2}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: Toko Kue Harapan (Demo)"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="entity-tax-status"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Status Pajak
-              </label>
+            <div className="relative flex items-center">
               <select
                 id="entity-tax-status"
                 data-testid="entity-tax-status-select"
@@ -114,74 +97,99 @@ export function CreateEntityModal({
                   setTaxStatus(val);
                   if (val === "PKP") setTaxpayerType("BADAN");
                 }}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] pr-9 pl-3 text-[14px] text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px] lg:text-[13px]"
               >
                 <option value="NON_PKP">Non-PKP (PPh Final 0,5%)</option>
                 <option value="PKP">PKP (PPN Masukan/Keluaran)</option>
               </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 h-4 w-4 text-[#5F6368]"
+                aria-hidden="true"
+              />
             </div>
+          </div>
 
-            <div>
-              <label
-                htmlFor="entity-taxpayer-type"
-                className="block text-sm font-medium text-slate-700"
-              >
-                Wajib Pajak
-              </label>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="entity-taxpayer-type"
+              className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#1F1F1F]"
+            >
+              Wajib Pajak
+            </label>
+            <div className="relative flex items-center">
               <select
                 id="entity-taxpayer-type"
+                data-testid="entity-taxpayer-type-select"
                 value={taxpayerType}
-                onChange={(e) => setTaxpayerType(e.target.value as TaxpayerType)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                onChange={(e) =>
+                  setTaxpayerType(e.target.value as TaxpayerType)
+                }
+                className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] pr-9 pl-3 text-[14px] text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px] lg:text-[13px]"
               >
                 <option value="ORANG_PRIBADI">Orang Pribadi</option>
                 <option value="BADAN">Badan (CV / PT)</option>
               </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-2.5 h-4 w-4 text-[#5F6368]"
+                aria-hidden="true"
+              />
             </div>
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="entity-business-type"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Bidang Usaha
-            </label>
-            <input
-              id="entity-business-type"
-              type="text"
-              value={businessType}
-              onChange={(e) => setBusinessType(e.target.value)}
-              placeholder="Contoh: Kuliner / F&B, Perdagangan, Jasa"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-            />
-          </div>
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="entity-business-type"
+            className="text-[12px] font-medium leading-4 tracking-[0.15px] text-[#1F1F1F]"
+          >
+            Bidang Usaha
+          </label>
+          <input
+            id="entity-business-type"
+            data-testid="entity-business-type-input"
+            type="text"
+            value={businessType}
+            onChange={(e) => setBusinessType(e.target.value)}
+            placeholder="Contoh: Kuliner / F&B, Perdagangan, Jasa"
+            className="min-h-[48px] w-full rounded-lg border border-[#747775] bg-[#FFFFFF] px-3 text-[14px] text-[#1F1F1F] placeholder:text-[#5F6368] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px]"
+          />
+        </div>
 
-          {error && (
-            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
-              {error}
-            </p>
-          )}
+        <div className="flex items-start gap-2.5 rounded-xl bg-[#E8F0FE] p-3 text-[#0B57D0]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p className="text-[13px] leading-[18px]">
+            Anda dapat berpindah entitas kapan saja melalui menu Entitas Aktif
+            di bagian atas layar.
+          </p>
+        </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              data-testid="submit-create-entity"
-              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-60"
-            >
-              {submitting ? "Menyimpan..." : "Buat Entitas"}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {error && (
+          <p
+            role="alert"
+            className="rounded-xl bg-[#FCE8E6] px-3 py-2 text-[13px] font-medium text-[#B3261E]"
+          >
+            {error}
+          </p>
+        )}
+
+        <footer className="grid grid-cols-2 gap-2 pt-1 sm:flex sm:items-center sm:justify-end sm:gap-3">
+          <button
+            type="button"
+            onClick={handleClose}
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#747775] bg-[#FFFFFF] px-5 text-[14px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] lg:min-h-[44px]"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            data-testid="submit-create-entity"
+            className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-[#1A73E8] px-5 text-[14px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:opacity-60 lg:min-h-[44px]"
+          >
+            {submitting ? "Menyimpan..." : "Simpan Entitas"}
+          </button>
+        </footer>
+      </form>
+    </ResponsiveSheet>
   );
 }
