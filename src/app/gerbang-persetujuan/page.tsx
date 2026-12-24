@@ -166,7 +166,9 @@ export default function GerbangPersetujuanPage() {
           ? "Pengajuan ditolak dan dicatat di Jejak Audit. Buku Besar tidak berubah."
           : req.requestType === "CLOSE_PERIOD"
             ? "Periode Akuntansi berhasil dikunci (Tutup Buku) dan dicatat di Jejak Audit."
-            : "Jurnal Terposting berhasil dibukukan secara permanen ke Buku Besar.";
+            : req.requestType === "FINALIZE_TAX_SUMMARY"
+              ? "Ringkasan Pajak berhasil difinalisasi dan dicatat di Jejak Audit."
+              : "Jurnal Terposting berhasil dibukukan secara permanen ke Buku Besar.";
       showNotice(message);
     } catch (err) {
       setErrorMsg(
@@ -282,9 +284,11 @@ export default function GerbangPersetujuanPage() {
                   <p className="text-sm font-semibold text-slate-900">
                     {req.journalEntry
                       ? `${req.journalEntry.entryNumber} — ${req.journalEntry.description}`
-                      : req.period
-                        ? `Tutup Buku Periode ${req.period.label}`
-                        : req.rationale}
+                      : req.requestType === "FINALIZE_TAX_SUMMARY" && req.period
+                        ? `Finalisasi Ringkasan Pajak Periode ${req.period.label}`
+                        : req.period
+                          ? `Tutup Buku Periode ${req.period.label}`
+                          : req.rationale}
                   </p>
                   <p className="text-xs text-slate-500">
                     Diajukan oleh <strong>{req.requestedBy}</strong> pada{" "}
