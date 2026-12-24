@@ -4,15 +4,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
-  FileSpreadsheet,
+  Clock,
+  Info,
   Landmark,
   Loader2,
   RefreshCw,
   ShieldAlert,
+  Upload,
   Wrench,
 } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { PembukuanSwitcher } from "@/components/pembukuan-switcher";
+import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateId, formatIdr } from "@/lib/format";
 import type {
   Anomaly,
@@ -30,41 +35,66 @@ const ANOMALY_CLASS_LABELS: Record<AnomalyClass, string> = {
   MISCLASSIFICATION_OR_TAX_RISK: "Potensi Salah Klasifikasi Akun/Pajak",
 };
 
-const SEVERITY_STYLES: Record<
+const SEVERITY_CONFIG: Record<
   AnomalySeverity,
-  { label: string; badge: string }
+  { label: string; variant: StatusBadgeVariant; borderClass: string }
 > = {
   KRITIS: {
     label: "Kritis",
-    badge: "border-rose-300 bg-rose-50 text-rose-800",
+    variant: "error",
+    borderClass: "border-l-4 border-l-[#EA4335]",
   },
   PERINGATAN: {
     label: "Peringatan",
-    badge: "border-amber-300 bg-amber-50 text-amber-800",
+    variant: "warning",
+    borderClass: "border-l-4 border-l-[#F9AB00]",
   },
   INFO: {
     label: "Info",
-    badge: "border-sky-300 bg-sky-50 text-sky-800",
+    variant: "info",
+    borderClass: "border-l-4 border-l-[#1A73E8]",
   },
 };
 
-const RECON_STATUS_STYLES: Record<
+const RECON_STATUS_CONFIG: Record<
   ReconciliationStatus,
-  { label: string; badge: string }
+  { label: string; variant: StatusBadgeVariant }
 > = {
-  MATCHED: {
-    label: "Cocok",
-    badge: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  },
-  MISMATCHED: {
-    label: "Selisih",
-    badge: "border-rose-200 bg-rose-50 text-rose-800",
-  },
-  UNMATCHED: {
-    label: "Belum Tercatat",
-    badge: "border-amber-200 bg-amber-50 text-amber-800",
-  },
+  MATCHED: { label: "Cocok", variant: "success" },
+  MISMATCHED: { label: "Selisih", variant: "error" },
+  UNMATCHED: { label: "Belum Tercatat", variant: "warning" },
 };
+
+function renderReconIcon(status: ReconciliationStatus) {
+  if (status === "MATCHED") {
+    return <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  }
+  if (status === "MISMATCHED") {
+    return <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  }
+  return <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+}
+
+function renderSeverityIcon(severity: AnomalySeverity) {
+  if (severity === "KRITIS") {
+    return <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  }
+  if (severity === "PERINGATAN") {
+    return <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+  }
+  return <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />;
+}
+
+function formatSignedMutationAmount(mutation: BankMutation): string {
+  const sign = mutation.direction === "CR" ? "+" : "-";
+  return `${sign} ${formatIdr(Math.abs(mutation.amount))}`;
+}
+
+function getMutationAmountColor(mutation: BankMutation): string {
+  if (mutation.direction === "CR") return "text-[#137333]";
+  if (mutation.reconciliationStatus === "MISMATCHED") return "text-[#B3261E]";
+  return "text-[#1F1F1F]";
+}
 
 export default function RekonsiliasiAnomaliPage() {
   const { context, activeEntityId, refreshContext, showNotice } =
@@ -106,7 +136,7 @@ export default function RekonsiliasiAnomaliPage() {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : "Gagal memuat data Rekonsiliasi & Anomali",
+          : "Gagal memuat data Rekonsiliasi Bank dan Anomali",
       );
     } finally {
       setLoading(false);
@@ -119,8 +149,8 @@ export default function RekonsiliasiAnomaliPage() {
 
   if (!context) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-        Memuat Rekonsiliasi &amp; Anomali...
+      <div className="mx-auto max-w-6xl rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#444746]">
+        Memuat Rekonsiliasi Bank &amp; Anomali...
       </div>
     );
   }
@@ -134,8 +164,50 @@ export default function RekonsiliasiAnomaliPage() {
   const unmatchedCount = mutations.filter(
     (m) => m.reconciliationStatus === "UNMATCHED",
   ).length;
+  const openAnomalyCount = anomalies.filter(
+    (a) => a.status === "OPEN" || a.status === "CORRECTION_PROPOSED",
+  ).length;
 
-  const handleUploadBankFile = async (e: React.FormEvent) => {
+  const summaryCards = [
+    {
+      label: "Cocok",
+      count: matchedCount,
+      testId: "recon-matched-count",
+      dotClass: "bg-[#34A853]",
+      textClass: "text-[#137333]",
+    },
+    {
+      label: "Selisih",
+      count: mismatchedCount,
+      testId: "recon-mismatched-count",
+      dotClass: "bg-[#EA4335]",
+      textClass: "text-[#B3261E]",
+    },
+    {
+      label: "Belum Tercatat",
+      count: unmatchedCount,
+      testId: "recon-unmatched-count",
+      dotClass: "bg-[#F9AB00]",
+      textClass: "text-[#8A4F00]",
+    },
+    {
+      label: "Anomali Terbuka",
+      count: openAnomalyCount,
+      testId: "recon-anomaly-count",
+      dotClass: openAnomalyCount > 0 ? "bg-[#EA4335]" : "bg-[#F9AB00]",
+      textClass: "text-[#8A4F00]",
+    },
+  ];
+
+  const activePeriodLabel = context.periods[0]?.label ?? "Periode Aktif";
+  const bankAccount =
+    context.accounts.find((acc) => acc.isCashOrBank && /bank/i.test(acc.name)) ??
+    context.accounts.find((acc) => acc.isCashOrBank);
+  const bankHeaderLabel = bankAccount
+    ? `${bankAccount.code} ${bankAccount.name}`
+    : "Rekening Bank Entitas";
+
+  const handleImportBank = async (e: React.FormEvent) => {
     e.preventDefault();
     const file = fileInputRef.current?.files?.[0];
     if (!file) {
@@ -159,7 +231,7 @@ export default function RekonsiliasiAnomaliPage() {
       showNotice(
         `Berhasil mengimpor ${data.mutations?.length ?? 0} baris Mutasi Bank dari ${file.name}.`,
       );
-      await fetchData();
+      await Promise.all([fetchData(), refreshContext()]);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Gagal mengimpor Mutasi Bank",
@@ -185,7 +257,7 @@ export default function RekonsiliasiAnomaliPage() {
       showNotice(
         `Rekonsiliasi Bank selesai: ${s?.matched ?? 0} cocok, ${s?.mismatched ?? 0} selisih, ${s?.unmatched ?? 0} belum tercatat.`,
       );
-      await fetchData();
+      await Promise.all([fetchData(), refreshContext()]);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -212,7 +284,7 @@ export default function RekonsiliasiAnomaliPage() {
       showNotice(
         `Pemindaian 5 kelas Anomali selesai: ${data.anomalies?.length ?? 0} Anomali terdeteksi.`,
       );
-      await fetchData();
+      await Promise.all([fetchData(), refreshContext()]);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Gagal memindai Anomali",
@@ -248,299 +320,438 @@ export default function RekonsiliasiAnomaliPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-            Kontrol &amp; Pencocokan
-          </p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-            Rekonsiliasi Bank &amp; Deteksi Anomali
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Entitas aktif:{" "}
-            <strong className="text-slate-900">{context.entity.name}</strong> •
-            Periode:{" "}
-            <strong>{context.periods[0]?.label ?? "-"}</strong>
-          </p>
-        </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 lg:gap-7">
+      {/* Page Header */}
+      <section className="flex flex-col gap-1">
+        <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.1px] text-[#1F1F1F] lg:text-[24px] lg:leading-8 lg:tracking-[-0.25px]">
+          <span className="lg:hidden">Pembukuan</span>
+          <span className="hidden lg:inline">Rekonsiliasi &amp; Anomali</span>
+        </h1>
+        <p className="text-[13px] leading-[18px] text-[#444746] lg:hidden">
+          Catatan buku besar resmi dan pencocokan mutasi bank.
+        </p>
+        <p className="hidden text-[14px] leading-5 text-[#444746] lg:block">
+          Cocokkan catatan rekening bank dengan pembukuan{" "}
+          <span className="font-medium text-[#1F1F1F]">
+            {context.entity.name}
+          </span>{" "}
+          dan periksa transaksi yang perlu perhatian.
+        </p>
+      </section>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleRunReconciliation}
-            disabled={runningRecon}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-          >
-            {runningRecon ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Jalankan Rekonsiliasi Bank
-          </button>
-          <button
-            type="button"
-            onClick={handleDetectAnomalies}
-            disabled={runningDetect}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
-          >
-            {runningDetect ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ShieldAlert className="h-3.5 w-3.5" />
-            )}
-            Pindai 5 Kelas Anomali
-          </button>
-        </div>
-      </div>
+      {/* Mobile Pembukuan Segmented Switcher */}
+      <PembukuanSwitcher />
 
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6] px-4 py-3 text-[13px] font-medium text-[#B3261E]"
         >
           {errorMsg}
         </div>
       )}
 
-      {/* Summary KPIs */}
-      <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="text-xs font-medium text-slate-500">
-            Total Mutasi Bank
-          </div>
-          <div className="mt-1 text-2xl font-bold text-slate-900">
-            {mutations.length}
-          </div>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4">
-          <div className="text-xs font-medium text-emerald-800">
-            Cocok (Matched)
-          </div>
-          <div className="mt-1 text-2xl font-bold text-emerald-900">
-            {matchedCount}
-          </div>
-        </div>
-        <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4">
-          <div className="text-xs font-medium text-rose-800">
-            Selisih Nominal
-          </div>
-          <div className="mt-1 text-2xl font-bold text-rose-900">
-            {mismatchedCount}
-          </div>
-        </div>
-        <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-          <div className="text-xs font-medium text-amber-800">
-            Belum Tercatat
-          </div>
-          <div className="mt-1 text-2xl font-bold text-amber-900">
-            {unmatchedCount}
-          </div>
-        </div>
-      </div>
-
-      {/* Upload Mutasi Bank CSV/XLSX */}
-      <section className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
-              Impor Mutasi Bank (CSV / XLSX — BCA, Mandiri, BRI)
-            </div>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Pemetaan kolom otomatis berbantuan AI untuk format mutasi bank
-              Indonesia yang beragam.
-            </p>
-          </div>
-          <form
-            onSubmit={handleUploadBankFile}
-            className="flex flex-wrap items-center gap-2"
+      {/* 4 Semantic KPI Summary Cards (4 columns desktop, 2x2 mobile) */}
+      <section
+        aria-label="Ringkasan status rekonsiliasi"
+        className="grid grid-cols-2 items-stretch gap-3 lg:grid-cols-4 lg:gap-4"
+      >
+        {summaryCards.map((card) => (
+          <div
+            key={card.testId}
+            className="flex h-full items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5 lg:p-4"
           >
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 shrink-0 rounded-full ${card.dotClass}`}
+                aria-hidden="true"
+              />
+              <span
+                className={`truncate text-[12px] font-semibold leading-4 lg:text-[14px] lg:leading-5 ${card.textClass}`}
+              >
+                {card.label}
+              </span>
+            </div>
+            <span
+              data-testid={card.testId}
+              className={`font-metric shrink-0 text-[18px] font-semibold leading-6 tabular-nums lg:text-[22px] lg:leading-7 ${card.textClass}`}
+            >
+              {card.count}
+            </span>
+          </div>
+        ))}
+      </section>
+
+      {/* Single Responsive Import & Action Toolbar */}
+      <section
+        aria-label="Alat impor dan rekonsiliasi mutasi"
+        className="flex flex-col gap-3 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 xl:flex-row xl:items-center xl:justify-between"
+      >
+        <form
+          onSubmit={handleImportBank}
+          className="flex min-w-0 flex-col gap-2.5 sm:flex-row sm:items-center"
+        >
+          <div className="flex min-w-0 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2.5">
+            <label
+              htmlFor="bank-import-input"
+              className="shrink-0 text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]"
+            >
+              Impor Mutasi Bank (CSV/XLSX)
+            </label>
             <input
+              id="bank-import-input"
               ref={fileInputRef}
+              data-testid="bank-import-input"
               type="file"
               accept=".csv,.xlsx"
-              aria-label="Pilih file Mutasi Bank CSV atau XLSX"
-              className="max-w-xs rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700"
+              aria-label="Impor Mutasi Bank CSV atau XLSX"
+              className="block min-h-[48px] w-full min-w-0 cursor-pointer rounded-lg border border-[#747775] bg-[#F8F9FA] px-2.5 py-2 text-[13px] text-[#444746] file:mr-2.5 file:rounded-full file:border-0 file:bg-[#F1F3F4] file:px-3 file:py-1 file:text-[12px] file:font-medium file:text-[#1F1F1F] hover:file:bg-[#DADCE0]/60 sm:w-56 lg:min-h-[40px] lg:py-1.5"
             />
-            <button
-              type="submit"
-              disabled={uploading}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-            >
-              {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Impor Mutasi
-            </button>
-          </form>
+          </div>
+
+          <button
+            type="submit"
+            disabled={uploading}
+            data-testid="bank-import-submit"
+            className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[14px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 lg:min-h-[40px]"
+          >
+            {uploading ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Upload className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>{uploading ? "Mengimpor..." : "Impor File"}</span>
+          </button>
+        </form>
+
+        <div className="flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <button
+            type="button"
+            onClick={handleDetectAnomalies}
+            disabled={runningDetect}
+            data-testid="detect-anomalies-button"
+            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[14px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 lg:min-h-[40px]"
+          >
+            {runningDetect ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 text-[#444746]" aria-hidden="true" />
+            )}
+            <span>{runningDetect ? "Memindai..." : "Deteksi Anomali"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRunReconciliation}
+            disabled={runningRecon}
+            data-testid="run-reconciliation-button"
+            className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] px-5 text-[14px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] disabled:opacity-60 lg:min-h-[40px]"
+          >
+            {runningRecon ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>
+              {runningRecon ? "Menjalankan..." : "Jalankan Rekonsiliasi"}
+            </span>
+          </button>
         </div>
       </section>
 
-      {/* Bank Mutations Table */}
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <Landmark className="h-4 w-4 text-emerald-700" />
-            Hasil Rekonsiliasi Bank ({mutations.length})
+      {/* Mutasi Bank Section (Desktop Table + Mobile Stacked Cards) */}
+      <section
+        data-testid="bank-mutations-section"
+        aria-labelledby="mutasi-bank-title"
+        className="overflow-hidden rounded-xl border border-[#DADCE0] bg-[#FFFFFF]"
+      >
+        <div className="flex flex-col gap-2 border-b border-[#DADCE0] px-4 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-6">
+          <div className="flex items-center gap-2">
+            <h2
+              id="mutasi-bank-title"
+              className="text-[16px] font-semibold leading-6 text-[#1F1F1F]"
+            >
+              Mutasi Bank
+            </h2>
+            <span className="font-metric rounded-full bg-[#F1F3F4] px-2.5 py-0.5 text-[12px] font-medium text-[#444746] tabular-nums">
+              {mutations.length}
+            </span>
+            {loading && (
+              <Loader2
+                className="h-4 w-4 animate-spin text-[#5F6368]"
+                aria-label="Memuat mutasi bank"
+              />
+            )}
           </div>
-          {loading && (
-            <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
-          )}
+
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#F1F3F4] px-3 py-1 text-[12px] font-medium text-[#444746]">
+            <Landmark className="h-3.5 w-3.5 text-[#5F6368]" aria-hidden="true" />
+            <span>
+              {bankHeaderLabel} &bull; {activePeriodLabel}
+            </span>
+          </span>
         </div>
 
         {mutations.length === 0 ? (
-          <div className="p-6 text-sm text-slate-600">
-            Belum ada Mutasi Bank untuk Entitas ini. Unggah CSV/XLSX di atas
-            atau muat Sample Kit di halaman{" "}
+          <div className="p-5 text-[14px] leading-5 text-[#444746] lg:p-6">
+            Belum ada Mutasi Bank untuk Entitas ini. Unggah file CSV atau XLSX
+            di atas, atau muat Sample Kit di halaman{" "}
             <Link
               href="/dokumen-agen"
-              className="font-semibold text-emerald-700 hover:underline"
+              className="font-medium text-[#0B57D0] hover:underline"
             >
               Dokumen &amp; Agen
             </Link>
             .
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Tanggal</th>
-                  <th className="px-4 py-3 font-medium">Keterangan Mutasi</th>
-                  <th className="px-4 py-3 font-medium">Arah</th>
-                  <th className="px-4 py-3 text-right font-medium">Nominal</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Catatan Pencocokan</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {mutations.map((m) => {
-                  const st = RECON_STATUS_STYLES[m.reconciliationStatus];
-                  return (
-                    <tr key={m.id} className="hover:bg-slate-50/60">
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-700">
-                        <div>{formatDateId(m.mutationDate)}</div>
-                        <div className="text-[11px] text-slate-400">
+          <>
+            {/* Desktop Google Sheets Table (>= 1024px) */}
+            <div className="hidden overflow-x-auto lg:block">
+              <table className="w-full min-w-[760px] border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-[#DADCE0] bg-[#F1F3F4]">
+                    <th scope="col" className="w-36 px-6 py-3 text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
+                      Tanggal
+                    </th>
+                    <th scope="col" className="px-4 py-3 text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
+                      Keterangan Rekening
+                    </th>
+                    <th scope="col" className="w-44 px-4 py-3 text-right text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
+                      Nominal (Rp)
+                    </th>
+                    <th scope="col" className="w-40 px-4 py-3 text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
+                      Status
+                    </th>
+                    <th scope="col" className="px-6 py-3 text-[12px] font-medium leading-4 tracking-[0.15px] text-[#444746]">
+                      Catatan Pencocokan
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mutations.map((m) => {
+                    const st = RECON_STATUS_CONFIG[m.reconciliationStatus];
+                    const noteText =
+                      m.reconciliationNote ||
+                      (m.matchedJournalEntryNumber
+                        ? `Cocok dengan Jurnal ${m.matchedJournalEntryNumber}`
+                        : "Belum ada Draf Jurnal terkait");
+
+                    return (
+                      <tr
+                        key={m.id}
+                        className="h-[48px] border-b border-[#DADCE0] transition-colors duration-150 ease-out last:border-b-0 hover:bg-[#F1F3F4]/50"
+                      >
+                        <td className="px-6 py-3 whitespace-nowrap">
+                          <div className="font-metric text-[13px] text-[#444746] tabular-nums">
+                            {formatDateId(m.mutationDate)}
+                          </div>
+                          <div className="text-[11px] text-[#5F6368]">
+                            {m.bankName}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="text-[14px] font-medium leading-5 text-[#1F1F1F]">
+                            {m.description}
+                          </div>
+                          {m.referenceNo && (
+                            <div className="font-metric text-[11px] text-[#5F6368] tabular-nums">
+                              Ref: {m.referenceNo}
+                            </div>
+                          )}
+                        </td>
+                        <td
+                          className={`font-metric px-4 py-3 text-right text-[13px] font-medium tabular-nums whitespace-nowrap ${getMutationAmountColor(m)}`}
+                        >
+                          {formatSignedMutationAmount(m)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <StatusBadge
+                            variant={st.variant}
+                            icon={renderReconIcon(m.reconciliationStatus)}
+                          >
+                            {st.label}
+                          </StatusBadge>
+                        </td>
+                        <td className="px-6 py-3 text-[13px] leading-[18px] text-[#444746]">
+                          {noteText}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Mutasi Bank Cards (< 1024px) */}
+            <div className="flex flex-col gap-2.5 bg-[#F8F9FA] p-3 lg:hidden">
+              {mutations.map((m) => {
+                const st = RECON_STATUS_CONFIG[m.reconciliationStatus];
+                const noteText =
+                  m.reconciliationNote ||
+                  (m.matchedJournalEntryNumber
+                    ? `Cocok dengan Jurnal ${m.matchedJournalEntryNumber}`
+                    : "");
+
+                return (
+                  <article
+                    key={m.id}
+                    className="flex flex-col gap-2 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px] font-medium leading-5 text-[#1F1F1F]">
+                          <span className="font-metric text-[#444746] tabular-nums">
+                            {formatDateId(m.mutationDate)}
+                          </span>{" "}
+                          &bull; {m.description}
+                        </p>
+                        <p className="mt-0.5 text-[12px] text-[#5F6368]">
                           {m.bankName}
-                        </div>
-                      </td>
-                      <td className="max-w-xs px-4 py-3 font-medium text-slate-900">
-                        {m.description}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            m.direction === "CR"
-                              ? "bg-emerald-50 text-emerald-800"
-                              : "bg-slate-100 text-slate-700"
-                          }`}
-                        >
-                          {m.direction === "CR" ? "CR (Masuk)" : "DB (Keluar)"}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right font-semibold text-slate-900">
-                        {formatIdr(m.amount)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${st.badge}`}
-                        >
-                          {st.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {m.reconciliationNote || "-"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {m.referenceNo ? ` • Ref: ${m.referenceNo}` : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-metric shrink-0 text-[14px] font-semibold tabular-nums whitespace-nowrap ${getMutationAmountColor(m)}`}
+                      >
+                        {formatSignedMutationAmount(m)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <StatusBadge
+                        variant={st.variant}
+                        icon={renderReconIcon(m.reconciliationStatus)}
+                      >
+                        {st.label}
+                      </StatusBadge>
+                    </div>
+
+                    {noteText && (
+                      <p className="text-[12px] leading-4 text-[#444746]">
+                        {noteText}
+                      </p>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </>
         )}
       </section>
 
-      {/* 5-Class Anomalies List */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <AlertTriangle className="h-4 w-4 text-amber-600" />
-            Daftar Anomali Terdeteksi ({anomalies.length})
+      {/* Daftar Anomali Section (Single Responsive <article> per anomaly) */}
+      <section aria-labelledby="daftar-anomali-title" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2
+              id="daftar-anomali-title"
+              className="text-[16px] font-semibold leading-6 text-[#1F1F1F]"
+            >
+              Daftar Anomali
+            </h2>
+            <span className="text-[12px] font-medium text-[#444746] tabular-nums">
+              {openAnomalyCount} perlu tinjauan
+            </span>
           </div>
+
           <Link
             href="/gerbang-persetujuan"
-            className="text-xs font-semibold text-emerald-700 hover:underline"
+            className="inline-flex items-center gap-1 text-[13px] font-medium text-[#0B57D0] hover:underline"
           >
-            Gerbang Persetujuan ({context.pendingApprovalCount} menunggu) →
+            <span>
+              Gerbang Persetujuan ({context.pendingApprovalCount} menunggu)
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
         {anomalies.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
-            Tidak ada Anomali terbuka. Klik <strong>Pindai 5 Kelas Anomali</strong>{" "}
+          <div className="rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-5 text-[14px] leading-5 text-[#444746]">
+            Tidak ada Anomali terbuka. Klik{" "}
+            <strong className="font-semibold text-[#1F1F1F]">
+              Deteksi Anomali
+            </strong>{" "}
             untuk memeriksa duplikat, selisih mutasi bank, keseimbangan jurnal,
             transaksi tidak wajar, dan risiko klasifikasi akun/pajak.
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="flex flex-col gap-3">
             {anomalies.map((anom) => {
-              const sev = SEVERITY_STYLES[anom.severity];
+              const sev = SEVERITY_CONFIG[anom.severity];
               const isProposed = anom.status === "CORRECTION_PROPOSED";
+              const isResolved = anom.status === "RESOLVED";
+              const isDismissed = anom.status === "DISMISSED";
+
               return (
                 <article
                   key={anom.id}
-                  className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+                  data-testid="anomaly-card"
+                  className={`flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-4 lg:flex-row lg:items-center lg:justify-between lg:p-5 ${sev.borderClass}`}
                 >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${sev.badge}`}
+                  <div className="flex min-w-0 flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge
+                        variant={sev.variant}
+                        icon={renderSeverityIcon(anom.severity)}
+                      >
+                        {sev.label}
+                      </StatusBadge>
+                      <StatusBadge variant="neutral">
+                        {ANOMALY_CLASS_LABELS[anom.anomalyClass]}
+                      </StatusBadge>
+                      {isProposed && (
+                        <StatusBadge
+                          variant="success"
+                          icon={
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          }
                         >
-                          {sev.label}
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
-                          {ANOMALY_CLASS_LABELS[anom.anomalyClass]}
-                        </span>
-                        {isProposed && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Diajukan ke Gerbang Persetujuan
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {anom.title}
-                      </h3>
-                      <p className="text-xs text-slate-600">
-                        {anom.description}
-                      </p>
-                    </div>
-
-                    <div className="shrink-0">
-                      {isProposed ? (
-                        <Link
-                          href="/gerbang-persetujuan"
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          Tinjau di Gerbang Persetujuan →
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={proposingId === anom.id}
-                          onClick={() => handleProposeCorrection(anom.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
-                        >
-                          {proposingId === anom.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Wrench className="h-3.5 w-3.5" />
-                          )}
-                          Ajukan Jurnal Koreksi
-                        </button>
+                          Diajukan ke Gerbang Persetujuan
+                        </StatusBadge>
+                      )}
+                      {isResolved && (
+                        <StatusBadge variant="success">Selesai</StatusBadge>
+                      )}
+                      {isDismissed && (
+                        <StatusBadge variant="neutral">Diabaikan</StatusBadge>
                       )}
                     </div>
+
+                    <h3 className="text-[15px] font-semibold leading-5 text-[#1F1F1F] lg:text-[16px] lg:leading-6">
+                      {anom.title}
+                    </h3>
+
+                    <p className="max-w-prose text-[13px] leading-[18px] text-[#444746] lg:text-[14px] lg:leading-5">
+                      {anom.description}
+                    </p>
+                  </div>
+
+                  <div className="w-full shrink-0 lg:w-auto">
+                    {isProposed ? (
+                      <Link
+                        href="/gerbang-persetujuan"
+                        className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-full border border-[#137333]/30 bg-[#E6F4EA] px-5 text-center text-[14px] font-medium text-[#137333] transition-colors duration-150 ease-out hover:bg-[#CEEAD6] lg:min-h-[44px] lg:w-auto"
+                      >
+                        <span>Tinjau di Gerbang Persetujuan</span>
+                        <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      </Link>
+                    ) : isResolved || isDismissed ? null : (
+                      <button
+                        type="button"
+                        data-testid="propose-correction-button"
+                        disabled={proposingId === anom.id}
+                        onClick={() => handleProposeCorrection(anom.id)}
+                        className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full border border-[#747775] bg-[#FFFFFF] px-5 text-center text-[14px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 lg:min-h-[44px] lg:w-auto"
+                      >
+                        {proposingId === anom.id ? (
+                          <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Wrench className="h-4 w-4 shrink-0 text-[#444746]" aria-hidden="true" />
+                        )}
+                        <span>Ajukan Koreksi ke Gerbang Persetujuan</span>
+                      </button>
+                    )}
                   </div>
                 </article>
               );
