@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -15,6 +16,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { AgentPipelineVisualizer, SPRING_GENTLE } from "@/components/motion";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateTimeId } from "@/lib/format";
 import type {
@@ -102,6 +105,7 @@ export function AgentPanel({
   onRunFinished: () => Promise<void> | void;
 }) {
   const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [command, setCommand] = useState("");
   const [running, setRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -573,6 +577,14 @@ export function AgentPanel({
               )}
             </div>
 
+            <AgentPipelineVisualizer
+              status={displayStatus}
+              completedStepCount={displaySteps.length}
+              pendingApprovalCount={displayApprovalIds.length}
+              hasHitlStep={displaySteps.some((s) => s.toolCategory === "HITL_GATED")}
+              isRunning={running}
+            />
+
             {displayPlan.length > 0 && (
               <div className="rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
@@ -591,9 +603,14 @@ export function AgentPanel({
                 {displaySteps.map((step) => {
                   const isHitl = step.toolCategory === "HITL_GATED";
                   return (
-                    <li
+                    <motion.li
                       key={`${step.stepIndex}-${step.toolName}`}
                       data-testid="agent-trace-step"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0.01, x: -8 }
+                      }
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ ...SPRING_GENTLE, delay: Math.min(step.stepIndex * 0.03, 0.18) }}
                       className={`rounded-xl border bg-[#FFFFFF] px-3.5 py-3 ${
                         isHitl
                           ? "border-[#F9AB00]/70"
@@ -648,7 +665,7 @@ export function AgentPanel({
                       <p className="mt-1.5 pl-6 text-[13px] leading-[18px] text-[#1F1F1F]">
                         {step.outcomeSummary}
                       </p>
-                    </li>
+                    </motion.li>
                   );
                 })}
               </ol>
@@ -656,9 +673,16 @@ export function AgentPanel({
 
             {/* Prominent Amber HITL Pause Card */}
             {displayApprovalIds.length > 0 && (
-              <div
+              <motion.div
                 data-testid="agent-approval-pause"
-                className="flex flex-col gap-3 rounded-xl border border-[#F9AB00]/50 border-l-4 border-l-[#F9AB00] bg-[#FEF7E0] p-4"
+                initial={
+                  prefersReducedMotion ? false : { opacity: 0.01, y: 10, scale: 0.98 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={SPRING_GENTLE}
+                className={`flex flex-col gap-3 rounded-xl border border-[#F9AB00]/60 border-l-4 border-l-[#F9AB00] bg-[#FEF7E0] p-4 ${
+                  prefersReducedMotion ? "" : "artha-amber-pulse"
+                }`}
               >
                 <div className="flex items-start gap-2.5 text-[#8A4F00]">
                   <ShieldCheck
@@ -687,7 +711,7 @@ export function AgentPanel({
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 </div>
-              </div>
+              </motion.div>
             )}
 
             {displayHitlOutcome && (

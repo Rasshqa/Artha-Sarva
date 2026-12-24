@@ -124,6 +124,55 @@ select.appearance-none::picker-icon {
   display: none;
 }
 
+@keyframes artha-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.artha-shimmer {
+  background: linear-gradient(
+    90deg,
+    #f1f3f4 25%,
+    #e8eaed 50%,
+    #f1f3f4 75%
+  );
+  background-size: 200% 100%;
+  animation: artha-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes artha-amber-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(249, 171, 0, 0.52);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(249, 171, 0, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(249, 171, 0, 0);
+  }
+}
+
+.artha-amber-pulse {
+  animation: artha-amber-ring 1.8s cubic-bezier(0.2, 0, 0, 1) infinite;
+}
+
+@keyframes artha-connector-flow {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+.artha-connector-flow {
+  animation: artha-connector-flow 1.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
