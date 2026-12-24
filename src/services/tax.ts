@@ -21,7 +21,7 @@ const PPN_RATE = 0.11;
 
 export const requestFinalizeTaxSummarySchema = z.object({
   periodId: z.string().uuid("Periode Akuntansi tidak valid").optional(),
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   rationale: z.string().trim().max(600).optional().default(""),
 });
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { listApprovalRequests } from "@/services/ledger";
 import type { ApprovalRequestStatus } from "@/types/domain";
 
@@ -16,6 +17,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
+    await requireEntityAccess(request, id);
     const { searchParams } = new URL(request.url);
     const statusParam = searchParams.get(
       "status",

@@ -19,6 +19,7 @@ export function CreateEntityModal({
   const [taxpayerType, setTaxpayerType] =
     useState<TaxpayerType>("ORANG_PRIBADI");
   const [businessType, setBusinessType] = useState("");
+  const [seedSampleData, setSeedSampleData] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,9 +38,11 @@ export function CreateEntityModal({
         taxStatus,
         taxpayerType,
         businessType,
+        seedSampleData,
       });
       setName("");
       setBusinessType("");
+      setSeedSampleData(false);
       setTaxStatus("NON_PKP");
       setTaxpayerType("ORANG_PRIBADI");
       onClose();
@@ -154,6 +157,29 @@ export function CreateEntityModal({
             className="min-h-[48px] w-full rounded-lg border border-[#747775] bg-[#FFFFFF] px-3 text-[14px] text-[#1F1F1F] placeholder:text-[#5F6368] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px]"
           />
         </div>
+
+        <label
+          htmlFor="entity-seed-sample"
+          className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-3 text-[13px] leading-[18px] text-[#1F1F1F]"
+        >
+          <input
+            id="entity-seed-sample"
+            data-testid="entity-seed-sample-checkbox"
+            type="checkbox"
+            checked={seedSampleData}
+            onChange={(e) => setSeedSampleData(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#747775] text-[#1A73E8] focus:ring-[#0B57D0]"
+          />
+          <span>
+            <span className="font-medium">
+              Isi dengan data contoh sintetis
+            </span>
+            <span className="block text-[12px] text-[#5F6368]">
+              Opsional: memuat nota, faktur, dan mutasi bank fiktif untuk uji
+              coba cepat.
+            </span>
+          </span>
+        </label>
 
         <div className="flex items-start gap-2.5 rounded-xl bg-[#E8F0FE] p-3 text-[#0B57D0]">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

@@ -1,6 +1,13 @@
 import { z } from "zod";
+import { ensureMigrated } from "@/db/migrate";
 import { query, withTransaction } from "@/db/pool";
-import { ensureDemoSeeded, resetDemoData, seedEntityDefaults } from "@/db/seed";
+import {
+  DEFAULT_DEMO_OWNER_SCOPE,
+  ensureSandboxSeeded,
+  resetSandboxData,
+  seedEntityDefaults,
+  touchOwnerScopeActivity,
+} from "@/db/seed";
 import type {
   AccountCategory,
   AccountingPeriod,
@@ -23,6 +30,7 @@ export const createEntitySchema = z.object({
   taxpayerType: z.enum(["ORANG_PRIBADI", "BADAN"]).optional(),
   businessType: z.string().trim().max(120).optional().default(""),
   npwp: z.string().trim().max(40).nullable().optional(),
+  seedSampleData: z.boolean().optional().default(false),
 });
 
 export type CreateEntityInput = z.input<typeof createEntitySchema>;
@@ -35,6 +43,8 @@ interface EntityRow {
   business_type: string;
   npwp: string | null;
   is_demo_seed: boolean;
+  owner_scope: string;
+  last_active_at: Date | string;
   created_at: Date | string;
 }
 
@@ -75,6 +85,11 @@ function mapEntity(row: EntityRow): Entity {
     businessType: row.business_type,
     npwp: row.npwp,
     isDemoSeed: row.is_demo_seed,
+    ownerScope: row.owner_scope,
+    lastActiveAt:
+      row.last_active_at instanceof Date
+        ? row.last_active_at.toISOString()
+        : String(row.last_active_at),
     createdAt:
       row.created_at instanceof Date
         ? row.created_at.toISOString()
@@ -111,27 +126,49 @@ function mapPeriod(row: PeriodRow): AccountingPeriod {
   };
 }
 
-export async function listEntities(): Promise<Entity[]> {
-  await ensureDemoSeeded();
+export async function listEntities(
+  ownerScope: string = DEFAULT_DEMO_OWNER_SCOPE,
+): Promise<Entity[]> {
+  if (ownerScope.startsWith("demo:")) {
+    await ensureSandboxSeeded(ownerScope);
+    await touchOwnerScopeActivity(ownerScope);
+  } else {
+    await ensureMigrated();
+  }
   const res = await query<EntityRow>(
-    `SELECT id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, created_at
+    `SELECT id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, owner_scope, last_active_at, created_at
      FROM entities
-     ORDER BY is_demo_seed DESC, created_at ASC, id ASC`,
+     WHERE owner_scope = $1
+     ORDER BY is_demo_seed DESC, tax_status ASC, created_at ASC, id ASC`,
+    [ownerScope],
   );
   return res.rows.map(mapEntity);
 }
 
 export async function getEntityContext(
   entityId: string,
+  ownerScope?: string,
 ): Promise<EntityContext | null> {
-  await ensureDemoSeeded();
+  if (ownerScope?.startsWith("demo:")) {
+    await ensureSandboxSeeded(ownerScope);
+    await touchOwnerScopeActivity(ownerScope);
+  } else {
+    await ensureMigrated();
+  }
 
-  const entityRes = await query<EntityRow>(
-    `SELECT id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, created_at
-     FROM entities
-     WHERE id = $1`,
-    [entityId],
-  );
+  const entityRes = ownerScope
+    ? await query<EntityRow>(
+        `SELECT id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, owner_scope, last_active_at, created_at
+         FROM entities
+         WHERE id = $1 AND owner_scope = $2`,
+        [entityId, ownerScope],
+      )
+    : await query<EntityRow>(
+        `SELECT id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, owner_scope, last_active_at, created_at
+         FROM entities
+         WHERE id = $1`,
+        [entityId],
+      );
   const entityRow = entityRes.rows[0];
   if (!entityRow) return null;
 
@@ -187,16 +224,22 @@ export async function getEntityContext(
 
 export async function createEntity(
   input: CreateEntityInput,
+  options?: { ownerScope?: string; actorLabel?: string; seedSampleData?: boolean },
 ): Promise<EntityContext> {
-  await ensureDemoSeeded();
+  const ownerScope = options?.ownerScope ?? DEFAULT_DEMO_OWNER_SCOPE;
+  if (ownerScope.startsWith("demo:")) {
+    await ensureSandboxSeeded(ownerScope);
+  } else {
+    await ensureMigrated();
+  }
   const parsed = createEntitySchema.parse(input);
   const taxpayerType: TaxpayerType =
     parsed.taxpayerType ?? (parsed.taxStatus === "PKP" ? "BADAN" : "ORANG_PRIBADI");
 
   const entityId = await withTransaction(async (client) => {
     const insertRes = await client.query<{ id: string }>(
-      `INSERT INTO entities (name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed)
-       VALUES ($1, $2, $3, $4, $5, FALSE)
+      `INSERT INTO entities (name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, owner_scope, last_active_at)
+       VALUES ($1, $2, $3, $4, $5, FALSE, $6, now())
        RETURNING id`,
       [
         parsed.name,
@@ -204,6 +247,7 @@ export async function createEntity(
         taxpayerType,
         parsed.businessType,
         parsed.npwp && parsed.npwp.length > 0 ? parsed.npwp : null,
+        ownerScope,
       ],
     );
     const newId = insertRes.rows[0].id;
@@ -211,19 +255,26 @@ export async function createEntity(
     return newId;
   });
 
-  const context = await getEntityContext(entityId);
+  if (options?.seedSampleData ?? parsed.seedSampleData) {
+    const { loadSyntheticSampleKit } = await import("./documents");
+    await loadSyntheticSampleKit(entityId);
+  }
+
+  const context = await getEntityContext(entityId, ownerScope);
   if (!context) {
     throw new Error("Gagal memuat konteks Entitas yang baru dibuat");
   }
   return context;
 }
 
-export async function resetDemoWorkspace(): Promise<{
+export async function resetDemoWorkspace(
+  ownerScope: string = DEFAULT_DEMO_OWNER_SCOPE,
+): Promise<{
   entities: Entity[];
   activeEntityId: string;
 }> {
-  await resetDemoData();
-  const entities = await listEntities();
+  await resetSandboxData(ownerScope);
+  const entities = await listEntities(ownerScope);
   return {
     entities,
     activeEntityId: entities[0]?.id ?? "",

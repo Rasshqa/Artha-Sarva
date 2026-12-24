@@ -1,24 +1,43 @@
 import { NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-error";
+import {
+  attachSandboxCookie,
+  resolveSessionFromRequest,
+} from "@/lib/auth/session";
 import { getEntityContext, resetDemoWorkspace } from "@/services/entities";
 
-export async function POST() {
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request) {
   try {
-    const { entities, activeEntityId } = await resetDemoWorkspace();
+    const session = await resolveSessionFromRequest(request, {
+      createSandboxIfMissing: true,
+    });
+    if (!session || session.mode !== "SANDBOX") {
+      return NextResponse.json(
+        { error: "Reset Data Demo hanya tersedia pada Sesi Sandbox." },
+        { status: 403 },
+      );
+    }
+
+    const { entities, activeEntityId } = await resetDemoWorkspace(
+      session.ownerScope,
+    );
     const activeContext = activeEntityId
-      ? await getEntityContext(activeEntityId)
+      ? await getEntityContext(activeEntityId, session.ownerScope)
       : null;
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       entities,
       activeEntityId,
       activeContext,
       message: "Data demo berhasil dipulihkan ke kondisi awal.",
     });
+    if (session.newSandboxSessionId) {
+      await attachSandboxCookie(response, session.newSandboxSessionId, request);
+    }
+    return response;
   } catch (error) {
-    console.error("POST /api/demo/reset error:", error);
-    return NextResponse.json(
-      { error: "Gagal mereset data demo" },
-      { status: 500 },
-    );
+    return handleApiError(error, "Gagal mereset data demo");
   }
 }

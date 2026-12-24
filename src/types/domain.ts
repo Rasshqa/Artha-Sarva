@@ -12,6 +12,25 @@ export type NormalBalance = "DEBIT" | "CREDIT";
 
 export type AccountingPeriodStatus = "TERBUKA" | "TUTUP_BUKU";
 
+export type UserRole = "PEMILIK_UMKM" | "AKUNTAN_KJA";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export type SessionMode = "SANDBOX" | "AUTHENTICATED";
+
+export interface WorkspaceSession {
+  mode: SessionMode;
+  ownerScope: string;
+  actorLabel: string;
+  user: AuthUser | null;
+  sandboxSessionId: string | null;
+}
+
 export interface Entity {
   id: string;
   name: string;
@@ -20,6 +39,8 @@ export interface Entity {
   businessType: string;
   npwp: string | null;
   isDemoSeed: boolean;
+  ownerScope?: string;
+  lastActiveAt?: string;
   createdAt: string;
 }
 

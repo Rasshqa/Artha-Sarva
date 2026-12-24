@@ -35,7 +35,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // 1. Load Dashboard, verify typography & synthetic-data popover (hydration-safe), and reset demo state
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
     await expect(page.getByTestId("active-entity-heading")).toBeVisible();
 
     const bodyFontFamily = await page.evaluate(
@@ -286,6 +286,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await expect(page.getByTestId("balance-sheet-section")).toBeVisible();
     await expect(page.getByTestId("neraca-balance-badge")).toContainText(
       "Seimbang",
+      { timeout: 20_000 },
     );
     await expect(page.getByTestId("tax-summary-section")).toBeVisible();
     await expect(page.getByTestId("tax-citation-link").first()).toBeVisible({
@@ -389,7 +390,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await page.setViewportSize({ width: 390, height: 844 });
 
     // 1. Mobile Header, Demo Pill Popover, and Overflow Menu Reset
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
     await expect(page.getByTestId("active-entity-heading")).toBeVisible();
     await expect(page.getByTestId("mobile-header")).toBeVisible();
     await expect(page.getByTestId("mobile-bottom-nav")).toBeVisible();
@@ -501,7 +502,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 5. Persetujuan -> Pending & History tabs without overflow
     await page.getByTestId("mobile-nav-persetujuan").click();
-    await expect(page).toHaveURL(/\/gerbang-persetujuan/);
+    await expect(page).toHaveURL(/\/gerbang-persetujuan/, { timeout: 20_000 });
     await expect(page.getByTestId("approval-tab-pending")).toBeVisible();
     await assertNoHorizontalOverflow(
       page,

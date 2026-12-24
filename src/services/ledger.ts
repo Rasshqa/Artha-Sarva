@@ -47,7 +47,7 @@ export const createDraftJournalSchema = z.object({
   rationale: z.string().trim().max(600).optional().default(""),
   sourceType: z.enum(["MANUAL", "AGENT"]).optional().default("MANUAL"),
   sourceDocumentId: z.string().uuid().nullable().optional(),
-  createdBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  createdBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal wajib memiliki minimal 2 baris (Debit dan Kredit)"),
@@ -64,14 +64,14 @@ export const updateDraftJournalSchema = z.object({
     .min(3, "Deskripsi jurnal minimal 3 karakter")
     .max(300, "Deskripsi jurnal maksimal 300 karakter"),
   rationale: z.string().trim().max(600).optional().default(""),
-  updatedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  updatedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal wajib memiliki minimal 2 baris (Debit dan Kredit)"),
 });
 
 export const submitApprovalSchema = z.object({
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   rationale: z.string().trim().max(600).optional(),
   evidenceSummary: z
     .array(
@@ -99,14 +99,14 @@ export const requestCorrectionSchema = z.object({
     .trim()
     .min(5, "Alasan Jurnal Koreksi wajib diisi (minimal 5 karakter)")
     .max(600),
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal Koreksi wajib memiliki minimal 2 baris"),
 });
 
 export const requestClosePeriodSchema = z.object({
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   rationale: z
     .string()
     .trim()
@@ -116,7 +116,7 @@ export const requestClosePeriodSchema = z.object({
 
 export const decideApprovalSchema = z.object({
   decision: z.enum(["APPROVE", "EDIT_AND_APPROVE", "REJECT"]),
-  actor: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  actor: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   reason: z.string().trim().max(600).optional().default(""),
   editedJournal: z
     .object({

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { listAuditLogs } from "@/services/audit";
 
 export async function GET(
@@ -8,6 +9,7 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
+    await requireEntityAccess(request, id);
     const { searchParams } = new URL(request.url);
     const limit = Number(searchParams.get("limit") ?? "100");
     const logs = await listAuditLogs(
