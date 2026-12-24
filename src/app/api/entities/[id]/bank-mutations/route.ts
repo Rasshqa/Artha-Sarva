@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { handleApiError } from "@/lib/api-error";
+import { listBankMutations, parseBankStatement } from "@/services/reconciliation";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const { id } = await context.params;
+    const mutations = await listBankMutations(id);
+    return NextResponse.json({ mutations });
+  } catch (error) {
+    return handleApiError(error, "Gagal memuat Mutasi Bank");
+  }
+}
+
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  try {
+    const { id } = await context.params;
+    const contentType = request.headers.get("content-type") ?? "";
+
+    let fileName = "";
+    let mimeType = "text/csv";
+    let buffer: Buffer;
+
+    if (contentType.includes("multipart/form-data")) {
+      const formData = await request.formData();
+      const file = formData.get("file");
+      if (!(file instanceof File)) {
+        return NextResponse.json(
+          { error: "File Mutasi Bank (CSV/XLSX) wajib dilampirkan" },
+          { status: 400 },
+        );
+      }
+      fileName = file.name;
+      mimeType = file.type || "text/csv";
+      buffer = Buffer.from(await file.arrayBuffer());
+    } else {
+      const body = (await request.json()) as {
+        fileName?: string;
+        mimeType?: string;
+        contentBase64?: string;
+        textContent?: string;
+      };
+      fileName = body.fileName ?? "mutasi-bank.csv";
+      mimeType = body.mimeType ?? "text/csv";
+      buffer = body.contentBase64
+        ? Buffer.from(body.contentBase64, "base64")
+        : Buffer.from(body.textContent ?? "", "utf8");
+    }
+
+    const result = await parseBankStatement(id, {
+      fileName,
+      mimeType,
+      buffer,
+    });
+    return NextResponse.json(result, { status: 201 });
+  } catch (error) {
+    return handleApiError(error, "Gagal mem-parsing file Mutasi Bank");
+  }
+}

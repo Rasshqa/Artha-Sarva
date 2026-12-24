@@ -2,6 +2,11 @@ import { google } from "@ai-sdk/google";
 import { generateObject, generateText } from "ai";
 import type { z } from "zod";
 
+export interface GeminiAttachment {
+  data: Buffer | string;
+  mimeType: string;
+}
+
 export interface GeminiAdapter {
   readonly isStub: boolean;
   generateText(prompt: string, system?: string): Promise<string>;
@@ -10,6 +15,7 @@ export interface GeminiAdapter {
     system?: string;
     schema: z.ZodType<T>;
     fallback: T;
+    attachments?: GeminiAttachment[];
   }): Promise<T>;
 }
 
@@ -32,7 +38,40 @@ export class LiveGeminiAdapter implements GeminiAdapter {
     system?: string;
     schema: z.ZodType<T>;
     fallback: T;
+    attachments?: GeminiAttachment[];
   }): Promise<T> {
+    if (params.attachments && params.attachments.length > 0) {
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; image: Buffer | string; mimeType?: string }
+        | { type: "file"; data: Buffer | string; mimeType: string }
+      > = [{ type: "text", text: params.prompt }];
+
+      for (const att of params.attachments) {
+        if (att.mimeType.startsWith("image/")) {
+          content.push({
+            type: "image",
+            image: att.data,
+            mimeType: att.mimeType,
+          });
+        } else {
+          content.push({
+            type: "file",
+            data: att.data,
+            mimeType: att.mimeType,
+          });
+        }
+      }
+
+      const result = await generateObject({
+        model: google(DEFAULT_MODEL_ID),
+        system: params.system,
+        messages: [{ role: "user", content }],
+        schema: params.schema,
+      });
+      return result.object;
+    }
+
     const result = await generateObject({
       model: google(DEFAULT_MODEL_ID),
       system: params.system,
@@ -55,6 +94,7 @@ export class StubGeminiAdapter implements GeminiAdapter {
     system?: string;
     schema: z.ZodType<T>;
     fallback: T;
+    attachments?: GeminiAttachment[];
   }): Promise<T> {
     return params.schema.parse(params.fallback);
   }
