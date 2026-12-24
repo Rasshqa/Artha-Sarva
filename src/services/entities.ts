@@ -8,6 +8,8 @@ import {
   seedEntityDefaults,
   touchOwnerScopeActivity,
 } from "@/db/seed";
+import { writeAuditLog } from "@/services/audit";
+import { LedgerError } from "@/services/ledger";
 import type {
   AccountCategory,
   AccountingPeriod,
@@ -69,9 +71,65 @@ interface PeriodRow {
   closed_at: Date | string | null;
 }
 
+function isValidCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const parsed = new Date(Date.UTC(y, m - 1, d));
+  return (
+    parsed.getUTCFullYear() === y &&
+    parsed.getUTCMonth() === m - 1 &&
+    parsed.getUTCDate() === d
+  );
+}
+
+const isoCalendarDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD")
+  .refine(isValidCalendarDate, "Tanggal kalender tidak valid");
+
+export const createAccountSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, "Kode akun harus terdiri dari tepat 4 digit angka"),
+  name: z
+    .string()
+    .trim()
+    .min(2, "Nama akun minimal 2 karakter")
+    .max(120, "Nama akun maksimal 120 karakter"),
+  category: z.enum(["ASET", "LIABILITAS", "EKUITAS", "PENDAPATAN", "BEBAN"]),
+  normalBalance: z.enum(["DEBIT", "CREDIT"]),
+  isCashOrBank: z.boolean().optional().default(false),
+});
+
+export type CreateAccountInput = z.input<typeof createAccountSchema>;
+
+export const createPeriodSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(3, "Label Periode Akuntansi minimal 3 karakter")
+      .max(80, "Label Periode Akuntansi maksimal 80 karakter"),
+    startDate: isoCalendarDateSchema,
+    endDate: isoCalendarDateSchema,
+  })
+  .refine((data) => data.endDate >= data.startDate, {
+    message: "Tanggal akhir tidak boleh lebih awal dari tanggal mulai",
+    path: ["endDate"],
+  });
+
+export type CreatePeriodInput = z.input<typeof createPeriodSchema>;
+
 function toIsoDate(value: Date | string): string {
   if (value instanceof Date) {
-    return value.toISOString().slice(0, 10);
+    // node-postgres parses SQL DATE columns as local-midnight Date instances;
+    // reading local calendar parts prevents UTC-offset day shifting (e.g. WIB).
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, "0");
+    const day = String(value.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
   }
   return String(value).slice(0, 10);
 }
@@ -265,6 +323,183 @@ export async function createEntity(
     throw new Error("Gagal memuat konteks Entitas yang baru dibuat");
   }
   return context;
+}
+
+export async function listChartOfAccounts(
+  entityId: string,
+): Promise<ChartOfAccount[]> {
+  await ensureMigrated();
+  const res = await query<AccountRow>(
+    `SELECT id, entity_id, code, name, category, normal_balance, is_cash_or_bank, is_active
+     FROM chart_of_accounts
+     WHERE entity_id = $1
+     ORDER BY code ASC`,
+    [entityId],
+  );
+  return res.rows.map(mapAccount);
+}
+
+export async function createChartOfAccount(
+  entityId: string,
+  input: CreateAccountInput,
+  actorLabel = "Akuntan",
+): Promise<ChartOfAccount> {
+  await ensureMigrated();
+  const parsed = createAccountSchema.parse(input);
+
+  try {
+    return await withTransaction(async (client) => {
+      const entityLock = await client.query<{ id: string }>(
+        "SELECT id FROM entities WHERE id = $1 FOR UPDATE",
+        [entityId],
+      );
+      if (entityLock.rows.length === 0) {
+        throw new LedgerError("Entitas tidak ditemukan", 404);
+      }
+
+      const existingRes = await client.query<{ id: string; name: string }>(
+        `SELECT id, name
+         FROM chart_of_accounts
+         WHERE entity_id = $1 AND code = $2
+         LIMIT 1`,
+        [entityId, parsed.code],
+      );
+      if (existingRes.rows[0]) {
+        throw new LedgerError(
+          `Kode akun ${parsed.code} sudah digunakan (${existingRes.rows[0].name}) pada Daftar Akun Entitas ini`,
+          409,
+        );
+      }
+
+      const insertRes = await client.query<AccountRow>(
+        `INSERT INTO chart_of_accounts (entity_id, code, name, category, normal_balance, is_cash_or_bank, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+         RETURNING id, entity_id, code, name, category, normal_balance, is_cash_or_bank, is_active`,
+        [
+          entityId,
+          parsed.code,
+          parsed.name,
+          parsed.category,
+          parsed.normalBalance,
+          parsed.isCashOrBank,
+        ],
+      );
+      const account = mapAccount(insertRes.rows[0]);
+
+      await writeAuditLog(client, {
+        entityId,
+        actor: actorLabel,
+        action: "CREATE_ACCOUNT",
+        targetType: "CHART_OF_ACCOUNT",
+        targetId: account.id,
+        rationale: `Menambahkan akun kustom ${account.code} — ${account.name} (${account.category}, ${account.normalBalance})`,
+        beforeState: null,
+        afterState: {
+          code: account.code,
+          name: account.name,
+          category: account.category,
+          normalBalance: account.normalBalance,
+          isCashOrBank: account.isCashOrBank,
+          isActive: account.isActive,
+        },
+      });
+
+      return account;
+    });
+  } catch (error) {
+    const pgCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    if (pgCode === "23505") {
+      throw new LedgerError(
+        `Kode akun ${parsed.code} sudah digunakan pada Daftar Akun Entitas ini`,
+        409,
+      );
+    }
+    throw error;
+  }
+}
+
+export async function listAccountingPeriods(
+  entityId: string,
+): Promise<AccountingPeriod[]> {
+  await ensureMigrated();
+  const res = await query<PeriodRow>(
+    `SELECT id, entity_id, label, start_date, end_date, status, closed_at
+     FROM accounting_periods
+     WHERE entity_id = $1
+     ORDER BY start_date DESC`,
+    [entityId],
+  );
+  return res.rows.map(mapPeriod);
+}
+
+export async function createAccountingPeriod(
+  entityId: string,
+  input: CreatePeriodInput,
+  actorLabel = "Akuntan",
+): Promise<AccountingPeriod> {
+  await ensureMigrated();
+  const parsed = createPeriodSchema.parse(input);
+
+  return withTransaction(async (client) => {
+    const entityLock = await client.query<{ id: string }>(
+      "SELECT id FROM entities WHERE id = $1 FOR UPDATE",
+      [entityId],
+    );
+    if (entityLock.rows.length === 0) {
+      throw new LedgerError("Entitas tidak ditemukan", 404);
+    }
+
+    const overlapRes = await client.query<{
+      id: string;
+      label: string;
+      start_date: Date | string;
+      end_date: Date | string;
+    }>(
+      `SELECT id, label, start_date, end_date
+       FROM accounting_periods
+       WHERE entity_id = $1
+         AND start_date <= $3::date
+         AND end_date >= $2::date
+       LIMIT 1`,
+      [entityId, parsed.startDate, parsed.endDate],
+    );
+    if (overlapRes.rows[0]) {
+      const hit = overlapRes.rows[0];
+      throw new LedgerError(
+        `Rentang tanggal bertumpuk dengan Periode Akuntansi "${hit.label}" (${toIsoDate(hit.start_date)} s.d. ${toIsoDate(hit.end_date)})`,
+        409,
+      );
+    }
+
+    const insertRes = await client.query<PeriodRow>(
+      `INSERT INTO accounting_periods (entity_id, label, start_date, end_date, status)
+       VALUES ($1, $2, $3::date, $4::date, 'TERBUKA')
+       RETURNING id, entity_id, label, start_date, end_date, status, closed_at`,
+      [entityId, parsed.label, parsed.startDate, parsed.endDate],
+    );
+    const period = mapPeriod(insertRes.rows[0]);
+
+    await writeAuditLog(client, {
+      entityId,
+      actor: actorLabel,
+      action: "CREATE_ACCOUNTING_PERIOD",
+      targetType: "ACCOUNTING_PERIOD",
+      targetId: period.id,
+      rationale: `Membuka Periode Akuntansi baru "${period.label}" (${period.startDate} s.d. ${period.endDate})`,
+      beforeState: null,
+      afterState: {
+        label: period.label,
+        startDate: period.startDate,
+        endDate: period.endDate,
+        status: period.status,
+      },
+    });
+
+    return period;
+  });
 }
 
 export async function resetDemoWorkspace(

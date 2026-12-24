@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen } from "lucide-react";
+import { BookOpen, Plus } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import type { AccountCategory, ChartOfAccount } from "@/types/domain";
 
@@ -25,6 +25,7 @@ interface ChartOfAccountsSectionProps {
   accounts: ChartOfAccount[];
   selectedCategory: "ALL" | AccountCategory;
   onSelectCategory: (category: "ALL" | AccountCategory) => void;
+  onOpenCreateAccount?: () => void;
   className?: string;
 }
 
@@ -32,6 +33,7 @@ export function ChartOfAccountsSection({
   accounts,
   selectedCategory,
   onSelectCategory,
+  onOpenCreateAccount,
   className = "",
 }: ChartOfAccountsSectionProps) {
   const filteredAccounts =
@@ -46,17 +48,31 @@ export function ChartOfAccountsSection({
       className={`flex min-w-0 flex-col gap-3 ${className}`.trim()}
     >
       <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-center gap-2">
-          <BookOpen
-            className="h-4 w-4 shrink-0 text-[#0B57D0]"
-            aria-hidden="true"
-          />
-          <h2
-            id="daftar-akun-heading"
-            className="text-[16px] font-semibold leading-6 text-[#1F1F1F]"
-          >
-            Daftar Akun SAK EMKM ({filteredAccounts.length})
-          </h2>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <BookOpen
+              className="h-4 w-4 shrink-0 text-[#0B57D0]"
+              aria-hidden="true"
+            />
+            <h2
+              id="daftar-akun-heading"
+              className="text-[16px] font-semibold leading-6 text-[#1F1F1F]"
+            >
+              Daftar Akun SAK EMKM ({filteredAccounts.length})
+            </h2>
+          </div>
+
+          {onOpenCreateAccount && (
+            <button
+              type="button"
+              data-testid="new-account-button"
+              onClick={onOpenCreateAccount}
+              className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] lg:min-h-[38px]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Tambah Akun</span>
+            </button>
+          )}
         </div>
 
         <fieldset

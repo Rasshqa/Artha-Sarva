@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { ensureMigrated } from "@/db/migrate";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
 import { getGeminiAdapter } from "@/lib/ai/gemini-adapter";
@@ -243,7 +244,7 @@ export async function getSourceDocument(
   entityId: string,
   documentId: string,
 ): Promise<SourceDocument | null> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   const res = await query<SourceDocumentRow>(
     `SELECT * FROM source_documents
      WHERE entity_id = $1 AND id = $2`,

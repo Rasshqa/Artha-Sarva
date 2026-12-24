@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, Edit3, FileText, Landmark, Lock,
+  AlertTriangle, CheckCircle2, ChevronDown, Edit3, Eye, FileText, Landmark, Lock,
   PauseCircle, ShieldCheck, XCircle,
 } from "lucide-react";
 import { useArvaOptional } from "@/components/arva";
 import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { DocumentPreviewModal } from "@/components/documents/document-preview-modal";
 import { useEntityWorkspace } from "@/components/entity-context";
 import {
   PostingCelebration,
@@ -77,6 +78,22 @@ function readNumberField(
 ): number | null {
   const val = record?.[key];
   return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+function resolveSourceDocumentId(req: ApprovalRequest): string | null {
+  if (req.journalEntry?.sourceDocumentId) {
+    return req.journalEntry.sourceDocumentId;
+  }
+  const ev = req.evidenceSummary.find(
+    (item) =>
+      typeof item.refId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        item.refId,
+      ) &&
+      item.refId !== req.journalEntry?.id &&
+      /dokumen|nota|faktur|bukti|mutasi/i.test(item.label),
+  );
+  return ev?.refId ?? null;
 }
 
 function formatRequestRationale(rationale: string | null | undefined, isPending: boolean): string {
@@ -354,6 +371,10 @@ export default function GerbangPersetujuanPage() {
   const [editDescription, setEditDescription] = useState("");
   const [editReason, setEditReason] = useState("");
   const [editLines, setEditLines] = useState<EditLineState[]>([]);
+  const [previewTarget, setPreviewTarget] = useState<{
+    documentId: string;
+    journalEntry: JournalEntry | null;
+  } | null>(null);
   const [celebration, setCelebration] = useState<{
     visible: boolean;
     label: string;
@@ -629,6 +650,7 @@ export default function GerbangPersetujuanPage() {
               const taxNetPayable = readNumberField(req.proposedState, "netTaxPayable");
               const taxPeriodLabel =
                 readStringField(req.proposedState, "periodLabel") ?? req.period?.label ?? "Periode aktif";
+              const sourceDocId = resolveSourceDocumentId(req);
               const cardBorderAccent = isPending
                 ? "border-l-4 border-l-[#F9AB00]"
                 : req.status === "REJECTED"
@@ -716,6 +738,22 @@ export default function GerbangPersetujuanPage() {
                             <li>Tidak ada lampiran bukti tambahan.</li>
                           )}
                         </ul>
+                        {sourceDocId && (
+                          <button
+                            type="button"
+                            data-testid="approval-preview-document-button"
+                            onClick={() =>
+                              setPreviewTarget({
+                                documentId: sourceDocId,
+                                journalEntry: req.journalEntry,
+                              })
+                            }
+                            className="mt-3 inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#0B57D0] transition-colors hover:bg-[#F1F3F4] lg:min-h-[38px]"
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Pratinjau Dokumen Sumber</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -891,6 +929,14 @@ export default function GerbangPersetujuanPage() {
           </div>
         )}
       </section>
+
+      <DocumentPreviewModal
+        open={Boolean(previewTarget)}
+        entityId={activeEntityId}
+        documentId={previewTarget?.documentId ?? null}
+        proposedJournal={previewTarget?.journalEntry ?? null}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 }
