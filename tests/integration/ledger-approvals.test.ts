@@ -4,6 +4,7 @@ import { runMigrations } from "@/db/migrate";
 import { DEMO_ENTITY_IDS } from "@/db/seed";
 import { getEntityContext, listEntities } from "@/services/entities";
 import { listAuditLogs } from "@/services/audit";
+import { uploadAndExtractSourceDocument } from "@/services/documents";
 import {
   LedgerError,
   createDraftJournal,
@@ -108,6 +109,26 @@ describe("Immutable Buku Besar, Draf Jurnal, Gerbang Persetujuan & Jejak Audit (
         ],
       }),
     ).rejects.toThrow(LedgerError);
+
+    // Cross-entity sourceDocumentId rejected with 400
+    const pkpDoc = await uploadAndExtractSourceDocument(DEMO_ENTITY_IDS.PKP, {
+      fileName: "pkp-only-receipt.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Nota PKP\nTanggal: 2026-12-18\nTotal: Rp 100.000"),
+      documentType: "RECEIPT",
+    });
+    await expect(
+      createDraftJournal(entityId, {
+        periodId: period.id,
+        entryDate: "2026-12-18",
+        description: "Dokumen lintas entitas",
+        sourceDocumentId: pkpDoc.id,
+        lines: [
+          { accountId: bebanPerlengkapan.id, debit: 100000, credit: 0 },
+          { accountId: kas.id, debit: 0, credit: 100000 },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
 
     // Valid draft created
     const draft = await createDraftJournal(entityId, {

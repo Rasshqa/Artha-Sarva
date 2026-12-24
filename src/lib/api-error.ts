@@ -19,6 +19,16 @@ export function handleApiError(error: unknown, fallbackMessage: string) {
       { status: error.statusCode },
     );
   }
+  const pgCode =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as { code?: unknown }).code
+      : undefined;
+  if (pgCode === "22P02") {
+    return NextResponse.json(
+      { error: "Format ID atau parameter tidak valid" },
+      { status: 400 },
+    );
+  }
   console.error(fallbackMessage, error);
   return NextResponse.json({ error: fallbackMessage }, { status: 500 });
 }

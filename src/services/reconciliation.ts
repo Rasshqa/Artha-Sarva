@@ -1,8 +1,12 @@
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
 import { parseBankStatementBuffer } from "@/lib/bank-parser";
+import { readSourceDocumentFile } from "@/lib/storage";
 import { writeAuditLog } from "@/services/audit";
-import { uploadAndExtractSourceDocument } from "@/services/documents";
+import {
+  getSourceDocument,
+  uploadAndExtractSourceDocument,
+} from "@/services/documents";
 import { LedgerError } from "@/services/ledger";
 import type {
   BankMutation,
@@ -96,33 +100,18 @@ export async function listBankMutations(
   return res.rows.map(mapBankMutation);
 }
 
-export async function parseBankStatement(
+async function parseAndPersistBankStatement(
   entityId: string,
-  input: {
-    fileName: string;
-    mimeType: string;
-    buffer: Buffer;
-    createdBy?: string;
-    isSyntheticSample?: boolean;
-  },
+  sourceDocument: SourceDocument,
+  buffer: Buffer,
+  actor: string,
 ): Promise<{ sourceDocument: SourceDocument; mutations: BankMutation[] }> {
-  await ensureDemoSeeded();
-
-  const sourceDocument = await uploadAndExtractSourceDocument(entityId, {
-    fileName: input.fileName,
-    mimeType: input.mimeType,
-    buffer: input.buffer,
-    documentType: "BANK_STATEMENT",
-    createdBy: input.createdBy ?? "Akuntan",
-    isSyntheticSample: input.isSyntheticSample,
-  });
-
   let parsed: Awaited<ReturnType<typeof parseBankStatementBuffer>>;
   try {
     parsed = await parseBankStatementBuffer({
-      buffer: input.buffer,
-      fileName: input.fileName,
-      mimeType: input.mimeType,
+      buffer,
+      fileName: sourceDocument.fileName,
+      mimeType: sourceDocument.mimeType,
     });
   } catch (err) {
     await query(
@@ -181,11 +170,11 @@ export async function parseBankStatement(
 
     await writeAuditLog(client, {
       entityId,
-      actor: input.createdBy ?? "Agen Pembukuan",
+      actor,
       action: "PARSE_BANK_STATEMENT",
       targetType: "SOURCE_DOCUMENT",
       targetId: sourceDocument.id,
-      rationale: `Impor ${parsed.rows.length} baris Mutasi Bank (${parsed.bankName}) dari ${input.fileName}`,
+      rationale: `Impor ${parsed.rows.length} baris Mutasi Bank (${parsed.bankName}) dari ${sourceDocument.fileName}`,
       beforeState: null,
       afterState: {
         bankName: parsed.bankName,
@@ -211,6 +200,60 @@ export async function parseBankStatement(
     },
     mutations: mutationsRes.rows.map(mapBankMutation),
   };
+}
+
+export async function parseExistingBankStatementDocument(
+  entityId: string,
+  documentId: string,
+  actor = "Agen Pembukuan",
+): Promise<{ sourceDocument: SourceDocument; mutations: BankMutation[] }> {
+  await ensureDemoSeeded();
+
+  const sourceDocument = await getSourceDocument(entityId, documentId);
+  if (!sourceDocument) {
+    throw new LedgerError("Dokumen Mutasi Bank tidak ditemukan", 404);
+  }
+  if (sourceDocument.documentType !== "BANK_STATEMENT") {
+    throw new LedgerError(
+      "Dokumen yang dipilih bukan bertipe BANK_STATEMENT",
+      400,
+    );
+  }
+
+  const buffer = await readSourceDocumentFile(
+    sourceDocument.storagePath,
+    sourceDocument.storageBackend,
+  );
+  return parseAndPersistBankStatement(entityId, sourceDocument, buffer, actor);
+}
+
+export async function parseBankStatement(
+  entityId: string,
+  input: {
+    fileName: string;
+    mimeType: string;
+    buffer: Buffer;
+    createdBy?: string;
+    isSyntheticSample?: boolean;
+  },
+): Promise<{ sourceDocument: SourceDocument; mutations: BankMutation[] }> {
+  await ensureDemoSeeded();
+
+  const sourceDocument = await uploadAndExtractSourceDocument(entityId, {
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    buffer: input.buffer,
+    documentType: "BANK_STATEMENT",
+    createdBy: input.createdBy ?? "Akuntan",
+    isSyntheticSample: input.isSyntheticSample,
+  });
+
+  return parseAndPersistBankStatement(
+    entityId,
+    sourceDocument,
+    input.buffer,
+    input.createdBy ?? "Agen Pembukuan",
+  );
 }
 
 export async function reconcileBankMutations(

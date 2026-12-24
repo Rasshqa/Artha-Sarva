@@ -1,8 +1,13 @@
+import { deflateRawSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "@/db/migrate";
 import { closePool, query } from "@/db/pool";
 import { DEMO_ENTITY_IDS, resetDemoData } from "@/db/seed";
-import { buildSimpleXlsxBuffer } from "@/lib/bank-parser";
+import {
+  buildSimpleXlsxBuffer,
+  parseBankStatementBuffer,
+  parseXlsxToGrid,
+} from "@/lib/bank-parser";
 import {
   checkDuplicateDocuments,
   detectLedgerAnomalies,
@@ -327,5 +332,112 @@ describe("Ticket #4: Dokumen Sumber, Synthetic Sample Kit, Rekonsiliasi Bank & 5
     expect(await listSourceDocuments(entityId)).toHaveLength(0);
     expect(await listBankMutations(entityId)).toHaveLength(0);
     expect(await listAnomalies(entityId)).toHaveLength(0);
+  });
+
+  it("rejects truncated ZIP and ZIP bomb payloads in parseBankStatementBuffer/parseXlsxToGrid", async () => {
+    // 1. Truncated ZIP header
+    const valid = buildSimpleXlsxBuffer([
+      ["Tanggal", "Keterangan", "Debit", "Kredit"],
+      ["01/12/2026", "Tes", "10000", "0"],
+    ]);
+    await expect(
+      parseBankStatementBuffer({
+        buffer: valid.subarray(0, valid.length - 10),
+        fileName: "broken.xlsx",
+      }),
+    ).rejects.toThrow(/tidak valid|terpotong/i);
+
+    // 2. Deflate bomb exceeding 16 MB uncompressed limit
+    const nameBuf = Buffer.from("xl/worksheets/sheet1.xml", "utf8");
+    const bigPayload = Buffer.alloc(17 * 1024 * 1024, 0x20); // 17 MB of spaces compresses tiny
+    const compressed = deflateRawSync(bigPayload);
+
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(8, 8); // deflate
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(bigPayload.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(8, 10); // deflate
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(100, 24); // lie about uncompressed size to exercise maxOutputLength guard
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(0, 42);
+    nameBuf.copy(central, 46);
+
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(1, 8);
+    eocd.writeUInt16LE(1, 10);
+    eocd.writeUInt32LE(central.length, 12);
+    eocd.writeUInt32LE(local.length + compressed.length, 16);
+
+    const zipBomb = Buffer.concat([local, compressed, central, eocd]);
+    expect(() => parseXlsxToGrid(zipBomb)).toThrow(/16 MB|dekompresi/i);
+  });
+
+  it("credits cash for bank inflow shortfall and rejects RESOLVED/DISMISSED anomalies in proposeCorrectionForAnomaly", async () => {
+    const entityId = DEMO_ENTITY_IDS.NON_PKP;
+    const ctx = (await getEntityContext(entityId))!;
+    const byCode = new Map(ctx.accounts.map((a) => [a.code, a]));
+    const period = ctx.periods[0];
+
+    // Post an inflow journal: Dr Bank 1120 Rp 5.000.000, Cr Pendapatan 4110 Rp 5.000.000
+    const draft = await createDraftJournal(entityId, {
+      periodId: period.id,
+      entryDate: "2026-12-20",
+      description: "Penerimaan transfer pelanggan",
+      lines: [
+        { accountId: byCode.get("1120")!.id, debit: 5_000_000, credit: 0 },
+        { accountId: byCode.get("4110")!.id, debit: 0, credit: 5_000_000 },
+      ],
+    });
+    const reqRes = await query<{ id: string }>(
+      `INSERT INTO approval_requests (entity_id, request_type, status, target_journal_entry_id, target_period_id, requested_by, rationale, proposed_state)
+       VALUES ($1, 'POST_JOURNAL', 'PENDING', $2, $3, 'Tester', 'Uji inflow', '{}'::jsonb)
+       RETURNING id`,
+      [entityId, draft.id, period.id],
+    );
+    await query(
+      `UPDATE journal_entries SET status = 'PENDING_APPROVAL' WHERE id = $1`,
+      [draft.id],
+    );
+    await decideApprovalRequest(entityId, reqRes.rows[0].id, {
+      decision: "APPROVE",
+      actor: "Akuntan",
+    });
+
+    // Bank actually received only Rp 4.800.000 (shortfall of Rp 200.000)
+    const anomRes = await query<{ id: string }>(
+      `INSERT INTO anomalies (entity_id, anomaly_class, severity, status, title, description, dedupe_key, related_journal_entry_id, metadata)
+       VALUES ($1, 'BANK_MUTATION_MISMATCH', 'KRITIS', 'OPEN', 'Selisih inflow', 'Kurang Rp 200.000', 'inflow-shortfall-test', $2, $3::jsonb)
+       RETURNING id`,
+      [entityId, draft.id, JSON.stringify({ bankAmount: 4_800_000 })],
+    );
+
+    const { approval } = await proposeCorrectionForAnomaly(
+      entityId,
+      anomRes.rows[0].id,
+    );
+    const cashLine = approval.journalEntry!.lines.find(
+      (l) => l.accountCode === "1120",
+    );
+    expect(cashLine?.debit).toBe(0);
+    expect(cashLine?.credit).toBe(200_000);
+
+    // Reject RESOLVED anomaly
+    const resolvedRes = await query<{ id: string }>(
+      `INSERT INTO anomalies (entity_id, anomaly_class, severity, status, title, description, dedupe_key)
+       VALUES ($1, 'UNUSUAL_TRANSACTION', 'INFO', 'RESOLVED', 'Sudah selesai', 'Resolved', 'resolved-test')
+       RETURNING id`,
+      [entityId],
+    );
+    await expect(
+      proposeCorrectionForAnomaly(entityId, resolvedRes.rows[0].id),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 });

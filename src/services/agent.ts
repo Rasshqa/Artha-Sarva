@@ -4,7 +4,6 @@ import { z } from "zod";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
 import { getGeminiAdapter } from "@/lib/ai/gemini-adapter";
-import { readSourceDocumentFile } from "@/lib/storage";
 import { searchTaxRegulation } from "@/lib/tax-regulations";
 import {
   checkDuplicateDocuments,
@@ -26,7 +25,7 @@ import {
 } from "@/services/ledger";
 import {
   listBankMutations,
-  parseBankStatement,
+  parseExistingBankStatementDocument,
   reconcileBankMutations,
 } from "@/services/reconciliation";
 import { generateFinancialStatements } from "@/services/reports";
@@ -586,17 +585,11 @@ export function buildAgentTools(rec: ToolRecorderContext) {
               throw new LedgerError("Dokumen Mutasi Bank tidak ditemukan", 404);
             }
             if (target.status === "UPLOADED") {
-              const buffer = await readSourceDocumentFile(
-                target.storagePath,
-                target.storageBackend,
+              const parsed = await parseExistingBankStatementDocument(
+                entityId,
+                target.id,
+                AGENT_ACTOR,
               );
-              const parsed = await parseBankStatement(entityId, {
-                fileName: target.fileName,
-                mimeType: target.mimeType,
-                buffer,
-                createdBy: AGENT_ACTOR,
-                isSyntheticSample: target.isSyntheticSample,
-              });
               return {
                 result: {
                   parsedCount: parsed.mutations.length,
@@ -809,20 +802,50 @@ export function buildAgentTools(rec: ToolRecorderContext) {
       }),
       execute: async (args) =>
         recordToolExecution(rec, "request_post_journals", "HITL_GATED", args, async () => {
+          const uniqueIds = Array.from(new Set(args.journalEntryIds));
+          const checkRes = await query<{ id: string; status: string }>(
+            `SELECT id, status FROM journal_entries
+             WHERE entity_id = $1 AND id = ANY($2::uuid[])`,
+            [entityId, uniqueIds],
+          );
+          const statusById = new Map(checkRes.rows.map((r) => [r.id, r.status]));
+          for (const journalId of uniqueIds) {
+            const status = statusById.get(journalId);
+            if (!status) {
+              throw new LedgerError(
+                `Draf Jurnal ${journalId} tidak ditemukan untuk Entitas ini`,
+                404,
+              );
+            }
+            if (status !== "DRAFT") {
+              throw new LedgerError(
+                `Draf Jurnal ${journalId} tidak berstatus DRAFT (status saat ini: ${status})`,
+                409,
+              );
+            }
+          }
+
           const approvalIds: string[] = [];
-          for (const journalId of args.journalEntryIds) {
-            const approval = await submitJournalForApproval(entityId, journalId, {
-              requestedBy: AGENT_ACTOR,
-              rationale: args.rationale,
-              evidenceSummary: [
-                {
-                  label: "Sumber Pengajuan",
-                  detail: `Agen Pembukuan (run ${rec.runId.slice(0, 8)}) — menunggu persetujuan manusia`,
-                  refId: rec.runId,
-                },
-              ],
-            });
-            approvalIds.push(approval.id);
+          try {
+            for (const journalId of uniqueIds) {
+              const approval = await submitJournalForApproval(entityId, journalId, {
+                requestedBy: AGENT_ACTOR,
+                rationale: args.rationale,
+                evidenceSummary: [
+                  {
+                    label: "Sumber Pengajuan",
+                    detail: `Agen Pembukuan (run ${rec.runId.slice(0, 8)}) — menunggu persetujuan manusia`,
+                    refId: rec.runId,
+                  },
+                ],
+              });
+              approvalIds.push(approval.id);
+            }
+          } catch (err) {
+            for (const id of approvalIds) {
+              rec.pendingApprovalIds.add(id);
+            }
+            throw err;
           }
           return {
             result: {
@@ -1188,13 +1211,19 @@ async function runDeterministicStubWorkflow(params: {
   await tools.check_duplicate_documents.execute({}, execOpts);
 
   docs = await listSourceDocuments(entityId);
-  const unparsedBank = docs.find(
+  const unparsedBanks = docs.filter(
     (d) => d.documentType === "BANK_STATEMENT" && d.status === "UPLOADED",
   );
-  await tools.parse_bank_statement.execute(
-    unparsedBank ? { documentId: unparsedBank.id } : {},
-    execOpts,
-  );
+  if (unparsedBanks.length > 0) {
+    for (const bankDoc of unparsedBanks) {
+      await tools.parse_bank_statement.execute(
+        { documentId: bankDoc.id },
+        execOpts,
+      );
+    }
+  } else {
+    await tools.parse_bank_statement.execute({}, execOpts);
+  }
 
   await tools.reconcile_bank_mutations.execute({}, execOpts);
   await tools.detect_ledger_anomalies.execute({}, execOpts);
@@ -1211,7 +1240,10 @@ async function runDeterministicStubWorkflow(params: {
   const createdDraftIds: string[] = [];
 
   if (openPeriod && openPeriod.status === "TERBUKA") {
-    for (const doc of docs) {
+    const docsOldestFirst = [...docs].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt),
+    );
+    for (const doc of docsOldestFirst) {
       if (doc.documentType === "BANK_STATEMENT") continue;
       if (!doc.extractedData) continue;
       if (seenHashes.has(doc.contentHash)) continue; // skip duplicate document

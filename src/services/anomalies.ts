@@ -549,6 +549,12 @@ export async function proposeCorrectionForAnomaly(
   }
   const anomaly = mapAnomaly(row);
 
+  if (anomaly.status === "RESOLVED" || anomaly.status === "DISMISSED") {
+    throw new LedgerError(
+      `Anomali sudah berstatus ${anomaly.status} dan tidak dapat diajukan Jurnal Koreksi`,
+      409,
+    );
+  }
   if (anomaly.status === "CORRECTION_PROPOSED" && anomaly.proposedCorrectionApprovalId) {
     throw new LedgerError(
       "Usulan Jurnal Koreksi untuk Anomali ini sudah diajukan ke Gerbang Persetujuan",
@@ -611,9 +617,10 @@ export async function proposeCorrectionForAnomaly(
       const ledgerCashAmt = cashLine.credit > 0 ? cashLine.credit : cashLine.debit;
       const diff = Math.round(Math.abs(bankAmount - ledgerCashAmt) * 100) / 100;
       if (diff > 0) {
-        const isOutflowHigher =
-          cashLine.credit > 0 && bankAmount > ledgerCashAmt;
-        correctionLines = isOutflowHigher
+        const shouldCreditCash =
+          (cashLine.credit > 0 && bankAmount > ledgerCashAmt) ||
+          (cashLine.debit > 0 && bankAmount < ledgerCashAmt);
+        correctionLines = shouldCreditCash
           ? [
               {
                 accountId: operationalAcc.id,

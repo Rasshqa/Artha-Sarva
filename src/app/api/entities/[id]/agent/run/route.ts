@@ -23,10 +23,19 @@ export async function POST(
     }
 
     const encoder = new TextEncoder();
+    let closed = false;
     const stream = new ReadableStream<Uint8Array>({
+      cancel() {
+        closed = true;
+      },
       async start(controller) {
         const writeEvent = (payload: unknown) => {
-          controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
+          } catch {
+            closed = true;
+          }
         };
 
         try {
@@ -46,7 +55,14 @@ export async function POST(
             error: message,
           });
         } finally {
-          controller.close();
+          if (!closed) {
+            closed = true;
+            try {
+              controller.close();
+            } catch {
+              // stream already closed/cancelled
+            }
+          }
         }
       },
     });

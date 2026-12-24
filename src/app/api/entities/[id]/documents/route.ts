@@ -8,6 +8,28 @@ import type { SourceDocumentType } from "@/types/domain";
 
 export const dynamic = "force-dynamic";
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+const ALLOWED_DOCUMENT_TYPES = new Set<SourceDocumentType>([
+  "RECEIPT",
+  "INVOICE",
+  "TRANSFER_PROOF",
+  "BANK_STATEMENT",
+  "OTHER",
+]);
+
+function parseDocumentType(raw: unknown): SourceDocumentType | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string") {
+    throw new Error("Tipe Dokumen Sumber tidak valid");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (!ALLOWED_DOCUMENT_TYPES.has(trimmed as SourceDocumentType)) {
+    throw new Error(`Tipe Dokumen Sumber tidak valid: ${trimmed}`);
+  }
+  return trimmed as SourceDocumentType;
+}
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
@@ -43,12 +65,23 @@ export async function POST(
           { status: 400 },
         );
       }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: "Ukuran file melebihi batas maksimal 10 MB" },
+          { status: 413 },
+        );
+      }
       fileName = file.name;
       mimeType = file.type || "application/octet-stream";
       buffer = Buffer.from(await file.arrayBuffer());
       const rawType = formData.get("documentType");
-      if (typeof rawType === "string" && rawType.trim()) {
-        documentType = rawType.trim() as SourceDocumentType;
+      try {
+        documentType = parseDocumentType(rawType);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Tipe Dokumen Sumber tidak valid" },
+          { status: 400 },
+        );
       }
     } else {
       const body = (await request.json()) as {
@@ -56,14 +89,27 @@ export async function POST(
         mimeType?: string;
         contentBase64?: string;
         textContent?: string;
-        documentType?: SourceDocumentType;
+        documentType?: unknown;
       };
       fileName = body.fileName ?? "";
       mimeType = body.mimeType ?? "application/octet-stream";
       buffer = body.contentBase64
         ? Buffer.from(body.contentBase64, "base64")
         : Buffer.from(body.textContent ?? "", "utf8");
-      documentType = body.documentType;
+      if (buffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: "Ukuran file melebihi batas maksimal 10 MB" },
+          { status: 413 },
+        );
+      }
+      try {
+        documentType = parseDocumentType(body.documentType);
+      } catch (err) {
+        return NextResponse.json(
+          { error: err instanceof Error ? err.message : "Tipe Dokumen Sumber tidak valid" },
+          { status: 400 },
+        );
+      }
     }
 
     const document = await uploadAndExtractSourceDocument(id, {

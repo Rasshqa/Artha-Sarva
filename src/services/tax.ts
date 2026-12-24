@@ -404,6 +404,35 @@ export async function requestFinalizeTaxSummary(
   };
 
   const approvalId = await withTransaction(async (client) => {
+    const lockedRes = await client.query<{ id: string; status: TaxSummaryStatus }>(
+      `SELECT id, status FROM tax_summaries
+       WHERE id = $1 AND entity_id = $2
+       FOR UPDATE`,
+      [summary.id, entityId],
+    );
+    const locked = lockedRes.rows[0];
+    if (!locked) {
+      throw new LedgerError("Ringkasan Pajak tidak ditemukan", 404);
+    }
+    if (locked.status === "FINALIZED") {
+      throw new LedgerError(
+        `Ringkasan Pajak untuk periode "${summary.periodLabel}" sudah difinalisasi`,
+        409,
+      );
+    }
+    if (locked.status === "PENDING_APPROVAL") {
+      throw new LedgerError(
+        `Sudah ada pengajuan finalisasi Ringkasan Pajak yang tertunda di Gerbang Persetujuan untuk periode "${summary.periodLabel}"`,
+        409,
+      );
+    }
+    if (locked.status !== "DRAFT") {
+      throw new LedgerError(
+        `Ringkasan Pajak untuk periode "${summary.periodLabel}" tidak berstatus DRAFT`,
+        409,
+      );
+    }
+
     const approvalRes = await client.query<{ id: string }>(
       `INSERT INTO approval_requests (
          entity_id, request_type, status, target_period_id,

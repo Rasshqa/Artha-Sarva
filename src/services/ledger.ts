@@ -525,6 +525,18 @@ export async function createDraftJournal(
       entityId,
       parsed.lines.map((l) => l.accountId),
     );
+    if (parsed.sourceDocumentId) {
+      const docCheck = await client.query(
+        `SELECT 1 FROM source_documents WHERE id = $1 AND entity_id = $2`,
+        [parsed.sourceDocumentId, entityId],
+      );
+      if (docCheck.rows.length === 0) {
+        throw new LedgerError(
+          "Dokumen Sumber tidak ditemukan untuk Entitas ini",
+          400,
+        );
+      }
+    }
 
     const entryNumber = await generateEntryNumber(
       client,
@@ -1385,6 +1397,17 @@ export async function decideApprovalRequest(
     }
 
     // APPROVE or EDIT_AND_APPROVE
+    if (
+      parsed.decision === "EDIT_AND_APPROVE" &&
+      reqRow.request_type !== "POST_JOURNAL" &&
+      reqRow.request_type !== "CORRECTION_JOURNAL"
+    ) {
+      throw new LedgerError(
+        "Ubah & Setujui hanya didukung untuk pengajuan jurnal",
+        400,
+      );
+    }
+
     const finalApprovalStatus: ApprovalRequestStatus =
       parsed.decision === "EDIT_AND_APPROVE" ? "EDITED_AND_APPROVED" : "APPROVED";
 
@@ -1602,11 +1625,6 @@ export async function decideApprovalRequest(
     }
 
     // FINALIZE_TAX_SUMMARY
-    const taxSummaryId =
-      typeof reqRow.proposed_state?.taxSummaryId === "string"
-        ? reqRow.proposed_state.taxSummaryId
-        : null;
-
     const taxUpdateRes = await client.query<{ id: string }>(
       `UPDATE tax_summaries
        SET status = 'FINALIZED',
@@ -1614,11 +1632,18 @@ export async function decideApprovalRequest(
            finalized_by = $1,
            updated_at = now()
        WHERE entity_id = $2
-         AND (approval_request_id = $3 OR ($4::uuid IS NOT NULL AND id = $4::uuid))
+         AND approval_request_id = $3
+         AND status = 'PENDING_APPROVAL'
        RETURNING id`,
-      [parsed.actor, entityId, reqRow.id, taxSummaryId],
+      [parsed.actor, entityId, reqRow.id],
     );
-    const finalizedTaxId = taxUpdateRes.rows[0]?.id ?? taxSummaryId;
+    if (taxUpdateRes.rows.length === 0) {
+      throw new LedgerError(
+        "Ringkasan Pajak tidak berstatus PENDING_APPROVAL untuk pengajuan ini",
+        409,
+      );
+    }
+    const finalizedTaxId = taxUpdateRes.rows[0].id;
 
     const afterState = {
       ...(reqRow.proposed_state ?? {}),

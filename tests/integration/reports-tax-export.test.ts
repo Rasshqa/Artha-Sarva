@@ -6,7 +6,9 @@ import { GET as getTaxRegulationsRoute } from "@/app/api/tax-regulations/route";
 import { runMigrations } from "@/db/migrate";
 import { closePool, query } from "@/db/pool";
 import { DEMO_ENTITY_IDS } from "@/db/seed";
+import { handleApiError } from "@/lib/api-error";
 import {
+  escapeCsvCell,
   generateBalanceSheetCsv,
   generateFinancialStatementsPdf,
   generateIncomeStatementCsv,
@@ -420,5 +422,50 @@ describe("Laporan Keuangan SAK EMKM, Ringkasan Pajak, Regulasi & Ekspor PDF/CSV 
     expect(csvRes.headers.get("content-disposition")).toContain(".csv");
     const csvText = await csvRes.text();
     expect(csvText).toContain("Total Aset,133100000");
+  });
+
+  it("neutralizes CSV formula injection, maps PG 22P02 to HTTP 400, and guards FINALIZE_TAX_SUMMARY decisions", async () => {
+    // 1. CSV formula injection: strings prefixed with single quote; negative numbers stay numeric
+    expect(escapeCsvCell("=CMD|' /C calc'!A0")).toBe("'=CMD|' /C calc'!A0");
+    expect(escapeCsvCell("+SUM(A1:A2)")).toBe("'+SUM(A1:A2)");
+    expect(escapeCsvCell("-100")).toBe("'-100");
+    expect(escapeCsvCell("@import")).toBe("'@import");
+    expect(escapeCsvCell(-1_100_000)).toBe("-1100000");
+
+    // 2. handleApiError maps PG 22P02 (invalid UUID syntax) to 400
+    const badUuidRes = handleApiError(
+      { code: "22P02", message: "invalid input syntax for type uuid" },
+      "Fallback error",
+    );
+    expect(badUuidRes.status).toBe(400);
+
+    // 3. FINALIZE_TAX_SUMMARY rejects EDIT_AND_APPROVE (400) and stale non-PENDING tax summary (409)
+    const ctx = (await getEntityContext(DEMO_ENTITY_IDS.PKP))!;
+    const periodId = ctx.periods[0].id;
+    const { approvalRequest: taxReq, taxSummary } =
+      await requestFinalizeTaxSummary(DEMO_ENTITY_IDS.PKP, {
+        periodId,
+        requestedBy: "Agen Pembukuan",
+      });
+
+    await expect(
+      decideApprovalRequest(DEMO_ENTITY_IDS.PKP, taxReq.id, {
+        decision: "EDIT_AND_APPROVE",
+        actor: "Partner KJA",
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    // Simulate stale tax_summaries row no longer matching PENDING_APPROVAL/approval_request_id
+    await query(
+      `UPDATE tax_summaries SET status = 'DRAFT', approval_request_id = NULL WHERE id = $1`,
+      [taxSummary.id],
+    );
+
+    await expect(
+      decideApprovalRequest(DEMO_ENTITY_IDS.PKP, taxReq.id, {
+        decision: "APPROVE",
+        actor: "Partner KJA",
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 });

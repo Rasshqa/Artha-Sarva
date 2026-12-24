@@ -95,7 +95,15 @@ export function parseCsvToGrid(text: string): string[][] {
 
 // --- Lightweight ZIP + XLSX reader (zero external dependencies) ---
 
+const MAX_ZIP_ENTRIES = 100;
+const MAX_ZIP_TOTAL_UNCOMPRESSED = 16 * 1024 * 1024; // 16 MB
+const REQUIRED_XLSX_ENTRY_RE =
+  /^(xl\/sharedStrings\.xml|xl\/worksheets\/sheet\d+\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/workbook\.xml)$/i;
+
 function readZipEntries(buffer: Buffer): Map<string, Buffer> {
+  if (buffer.length < 22) {
+    throw new Error("File XLSX tidak valid (header ZIP tidak ditemukan)");
+  }
   const entries = new Map<string, Buffer>();
   let eocdOffset = -1;
   const minOffset = Math.max(0, buffer.length - 65557);
@@ -105,37 +113,100 @@ function readZipEntries(buffer: Buffer): Map<string, Buffer> {
       break;
     }
   }
-  if (eocdOffset < 0) {
+  if (eocdOffset < 0 || eocdOffset + 22 > buffer.length) {
     throw new Error("File XLSX tidak valid (header ZIP tidak ditemukan)");
   }
 
   const cdCount = buffer.readUInt16LE(eocdOffset + 10);
   let cdOffset = buffer.readUInt32LE(eocdOffset + 16);
 
+  if (cdCount > MAX_ZIP_ENTRIES) {
+    throw new Error(
+      `File XLSX melebihi batas maksimum entri ZIP (${MAX_ZIP_ENTRIES})`,
+    );
+  }
+  if (cdCount > 0 && cdOffset >= buffer.length) {
+    throw new Error("File XLSX tidak valid (offset direktori ZIP di luar batas)");
+  }
+
+  let totalDecompressed = 0;
+
   for (let i = 0; i < cdCount; i++) {
-    if (buffer.readUInt32LE(cdOffset) !== 0x02014b50) break;
+    if (cdOffset + 46 > buffer.length) {
+      throw new Error("File XLSX rusak atau terpotong (header entri ZIP tidak lengkap)");
+    }
+    if (buffer.readUInt32LE(cdOffset) !== 0x02014b50) {
+      throw new Error("File XLSX tidak valid (signature direktori ZIP salah)");
+    }
     const method = buffer.readUInt16LE(cdOffset + 10);
     const compressedSize = buffer.readUInt32LE(cdOffset + 20);
+    const uncompressedSize = buffer.readUInt32LE(cdOffset + 24);
     const nameLen = buffer.readUInt16LE(cdOffset + 28);
     const extraLen = buffer.readUInt16LE(cdOffset + 30);
     const commentLen = buffer.readUInt16LE(cdOffset + 32);
     const localHeaderOffset = buffer.readUInt32LE(cdOffset + 42);
+
+    const cdEntryEnd = cdOffset + 46 + nameLen + extraLen + commentLen;
+    if (cdEntryEnd > buffer.length) {
+      throw new Error("File XLSX rusak atau terpotong (metadata entri ZIP melebihi ukuran file)");
+    }
     const name = buffer
       .subarray(cdOffset + 46, cdOffset + 46 + nameLen)
       .toString("utf8");
+    cdOffset = cdEntryEnd;
 
+    if (!REQUIRED_XLSX_ENTRY_RE.test(name)) {
+      continue;
+    }
+
+    if (localHeaderOffset + 30 > buffer.length) {
+      throw new Error("File XLSX rusak atau terpotong (header lokal ZIP di luar batas)");
+    }
+    if (buffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw new Error("File XLSX tidak valid (signature header lokal ZIP salah)");
+    }
     const localNameLen = buffer.readUInt16LE(localHeaderOffset + 26);
     const localExtraLen = buffer.readUInt16LE(localHeaderOffset + 28);
     const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
-    const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
-
-    if (method === 0) {
-      entries.set(name, Buffer.from(compressed));
-    } else if (method === 8) {
-      entries.set(name, inflateRawSync(compressed));
+    if (dataStart < 0 || dataStart + compressedSize > buffer.length) {
+      throw new Error("File XLSX rusak atau terpotong (data entri ZIP melebihi ukuran file)");
     }
 
-    cdOffset += 46 + nameLen + extraLen + commentLen;
+    const remainingBudget = MAX_ZIP_TOTAL_UNCOMPRESSED - totalDecompressed;
+    if (remainingBudget <= 0 || uncompressedSize > remainingBudget) {
+      throw new Error(
+        "File XLSX melebihi batas ukuran dekompresi aman (maksimal 16 MB)",
+      );
+    }
+
+    const compressed = buffer.subarray(dataStart, dataStart + compressedSize);
+    let data: Buffer;
+    if (method === 0) {
+      if (compressed.length > remainingBudget) {
+        throw new Error(
+          "File XLSX melebihi batas ukuran dekompresi aman (maksimal 16 MB)",
+        );
+      }
+      data = Buffer.from(compressed);
+    } else if (method === 8) {
+      try {
+        data = inflateRawSync(compressed, { maxOutputLength: remainingBudget });
+      } catch {
+        throw new Error(
+          "File XLSX gagal didekompresi atau melebihi batas aman (maksimal 16 MB)",
+        );
+      }
+    } else {
+      continue;
+    }
+
+    totalDecompressed += data.length;
+    if (totalDecompressed > MAX_ZIP_TOTAL_UNCOMPRESSED) {
+      throw new Error(
+        "File XLSX melebihi batas ukuran dekompresi aman (maksimal 16 MB)",
+      );
+    }
+    entries.set(name, data);
   }
 
   return entries;

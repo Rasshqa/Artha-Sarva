@@ -150,6 +150,56 @@ export function AgentPanel({
       let buffer = "";
       let completedRun: AgentRun | null = null;
 
+      const processLine = (rawLine: string) => {
+        const line = rawLine.trim();
+        if (!line) return;
+        const event = JSON.parse(line) as AgentStreamEvent;
+
+        if (event.type === "run_started") {
+          setLiveMode(event.adapterMode);
+          setLiveInstruction(event.instruction);
+        } else if (event.type === "plan") {
+          setLivePlan(event.steps);
+        } else if (event.type === "tool_call_start") {
+          setLiveSteps((prev) => [
+            ...prev,
+            {
+              stepIndex: event.stepIndex,
+              toolName: event.toolName,
+              toolCategory: event.toolCategory,
+              status: "RUNNING",
+              outcomeSummary: "Menjalankan tool...",
+              durationMs: 0,
+            },
+          ]);
+        } else if (event.type === "tool_call_result") {
+          const tc = event.toolCall;
+          setLiveSteps((prev) => {
+            const exists = prev.some((s) => s.stepIndex === tc.stepIndex);
+            const nextStep: LiveStep = {
+              stepIndex: tc.stepIndex,
+              toolName: tc.toolName,
+              toolCategory: tc.toolCategory,
+              status: tc.status,
+              outcomeSummary: tc.outcomeSummary,
+              durationMs: tc.durationMs,
+            };
+            return exists
+              ? prev.map((s) => (s.stepIndex === tc.stepIndex ? nextStep : s))
+              : [...prev, nextStep];
+          });
+        } else if (event.type === "approval_pause") {
+          setLiveApprovalIds(event.pendingApprovalIds);
+        } else if (event.type === "run_completed") {
+          completedRun = event.run;
+          setLiveSummary(event.run.summary);
+          setLiveApprovalIds(event.run.pendingApprovalIds);
+          setSelectedRunId(event.run.id);
+        } else if (event.type === "run_error") {
+          setErrorMsg(event.error);
+        }
+      };
+
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
@@ -158,53 +208,14 @@ export function AgentPanel({
         buffer = lines.pop() ?? "";
 
         for (const rawLine of lines) {
-          const line = rawLine.trim();
-          if (!line) continue;
-          const event = JSON.parse(line) as AgentStreamEvent;
+          processLine(rawLine);
+        }
+      }
 
-          if (event.type === "run_started") {
-            setLiveMode(event.adapterMode);
-            setLiveInstruction(event.instruction);
-          } else if (event.type === "plan") {
-            setLivePlan(event.steps);
-          } else if (event.type === "tool_call_start") {
-            setLiveSteps((prev) => [
-              ...prev,
-              {
-                stepIndex: event.stepIndex,
-                toolName: event.toolName,
-                toolCategory: event.toolCategory,
-                status: "RUNNING",
-                outcomeSummary: "Menjalankan tool...",
-                durationMs: 0,
-              },
-            ]);
-          } else if (event.type === "tool_call_result") {
-            const tc = event.toolCall;
-            setLiveSteps((prev) => {
-              const exists = prev.some((s) => s.stepIndex === tc.stepIndex);
-              const nextStep: LiveStep = {
-                stepIndex: tc.stepIndex,
-                toolName: tc.toolName,
-                toolCategory: tc.toolCategory,
-                status: tc.status,
-                outcomeSummary: tc.outcomeSummary,
-                durationMs: tc.durationMs,
-              };
-              return exists
-                ? prev.map((s) => (s.stepIndex === tc.stepIndex ? nextStep : s))
-                : [...prev, nextStep];
-            });
-          } else if (event.type === "approval_pause") {
-            setLiveApprovalIds(event.pendingApprovalIds);
-          } else if (event.type === "run_completed") {
-            completedRun = event.run;
-            setLiveSummary(event.run.summary);
-            setLiveApprovalIds(event.run.pendingApprovalIds);
-            setSelectedRunId(event.run.id);
-          } else if (event.type === "run_error") {
-            setErrorMsg(event.error);
-          }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        for (const rawLine of buffer.split("\n")) {
+          processLine(rawLine);
         }
       }
 

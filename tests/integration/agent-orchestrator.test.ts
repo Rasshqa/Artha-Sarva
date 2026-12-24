@@ -3,7 +3,11 @@ import { runMigrations } from "@/db/migrate";
 import { closePool, query } from "@/db/pool";
 import { DEMO_ENTITY_IDS, resetDemoData } from "@/db/seed";
 import { listAuditLogs } from "@/services/audit";
-import { loadSyntheticSampleKit, uploadAndExtractSourceDocument } from "@/services/documents";
+import {
+  listSourceDocuments,
+  loadSyntheticSampleKit,
+  uploadAndExtractSourceDocument,
+} from "@/services/documents";
 import { getEntityContext } from "@/services/entities";
 import {
   listApprovalRequests,
@@ -261,5 +265,33 @@ describe("Agen Pembukuan Unified Orchestrator & Code-Enforced HITL", () => {
     );
     expect(Number(afterRuns.rows[0].count)).toBe(0);
     expect(Number(afterCalls.rows[0].count)).toBe(0);
+  });
+
+  it("parses an existing UPLOADED BANK_STATEMENT in place without duplicating source_documents", async () => {
+    const entityId = DEMO_ENTITY_IDS.NON_PKP;
+    const csv = [
+      "Tanggal,Keterangan,Debit,Kredit,Saldo",
+      "05/12/2026,TRANSFER PEMASOK,150000,0,10000000",
+    ].join("\n");
+    const uploaded = await uploadAndExtractSourceDocument(entityId, {
+      fileName: "mutasi-bca-inplace.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(csv, "utf8"),
+      documentType: "BANK_STATEMENT",
+    });
+    expect(uploaded.status).toBe("UPLOADED");
+
+    const beforeDocs = await listSourceDocuments(entityId);
+    expect(beforeDocs.length).toBe(1);
+
+    await runAgentOrchestrator(entityId, {
+      triggerMode: "WORKFLOW",
+      instruction: "Proses mutasi bank yang sudah diunggah",
+    });
+
+    const afterDocs = await listSourceDocuments(entityId);
+    expect(afterDocs.length).toBe(1);
+    expect(afterDocs[0].id).toBe(uploaded.id);
+    expect(afterDocs[0].status).toBe("PARSED");
   });
 });

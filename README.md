@@ -97,11 +97,13 @@ Salin `.env.example` menjadi `.env.local` dan sesuaikan nilainya:
      -p 55432:5432 postgres:16-alpine
    ```
 
-4. **Jalankan migrasi & seed awal:**
+4. **Jalankan migrasi database:**
 
    ```bash
    pnpm db:migrate
    ```
+
+   `pnpm db:migrate` hanya menjalankan migrasi skema SQL. Data demo sintetis di-seed otomatis melalui `ensureDemoSeeded()` saat akses aplikasi/API pertama kali (atau dapat direset kapan saja dengan `pnpm db:reset-demo`).
 
 5. **Jalankan server pengembangan:**
 

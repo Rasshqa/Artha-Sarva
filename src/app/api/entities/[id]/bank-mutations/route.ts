@@ -4,6 +4,8 @@ import { listBankMutations, parseBankStatement } from "@/services/reconciliation
 
 export const dynamic = "force-dynamic";
 
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
@@ -38,6 +40,12 @@ export async function POST(
           { status: 400 },
         );
       }
+      if (file.size > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: "Ukuran file Mutasi Bank melebihi batas maksimal 10 MB" },
+          { status: 413 },
+        );
+      }
       fileName = file.name;
       mimeType = file.type || "text/csv";
       buffer = Buffer.from(await file.arrayBuffer());
@@ -53,6 +61,12 @@ export async function POST(
       buffer = body.contentBase64
         ? Buffer.from(body.contentBase64, "base64")
         : Buffer.from(body.textContent ?? "", "utf8");
+      if (buffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json(
+          { error: "Ukuran file Mutasi Bank melebihi batas maksimal 10 MB" },
+          { status: 413 },
+        );
+      }
     }
 
     const result = await parseBankStatement(id, {
