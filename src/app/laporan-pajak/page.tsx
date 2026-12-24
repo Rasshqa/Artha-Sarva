@@ -186,7 +186,7 @@ export default function LaporanPajakPage() {
 
           {/* Single Responsive Period Selector + Export Actions */}
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative flex min-w-0 items-center">
+            <div className="relative flex w-full min-w-0 items-center sm:w-auto">
               <label htmlFor="period-selector" className="sr-only">
                 Periode Akuntansi
               </label>
@@ -196,7 +196,7 @@ export default function LaporanPajakPage() {
                 aria-label="Periode Akuntansi"
                 value={effectivePeriodId}
                 onChange={(e) => setSelectedPeriodId(e.target.value)}
-                className="min-h-[48px] max-w-full cursor-pointer appearance-none rounded-full border border-[#747775] bg-[#FFFFFF] pr-9 pl-4 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[40px] lg:text-[14px]"
+                className="w-full cursor-pointer appearance-none rounded-full border border-[#747775] bg-[#FFFFFF] py-[13px] pr-9 pl-4 text-[13px] font-medium leading-5 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 sm:w-auto lg:py-[9px] lg:text-[14px] lg:leading-5"
               >
                 {periods.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -253,7 +253,7 @@ export default function LaporanPajakPage() {
       <div
         role="tablist"
         aria-label="Bagian laporan"
-        className="flex w-full min-w-0 items-center gap-5 overflow-x-auto border-b border-[#DADCE0] lg:hidden"
+        className="no-scrollbar flex w-full min-w-0 items-center gap-5 overflow-x-auto border-b border-[#DADCE0] lg:hidden"
       >
         {MOBILE_TABS.map((tab) => {
           const isActive = activeMobileTab === tab.id;

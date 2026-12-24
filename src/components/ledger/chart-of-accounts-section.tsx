@@ -61,7 +61,7 @@ export function ChartOfAccountsSection({
 
         <fieldset
           aria-label="Filter kategori akun"
-          className="m-0 flex w-full min-w-0 items-center gap-1.5 overflow-x-auto border-0 p-0 pb-1 [min-inline-size:0] lg:w-auto lg:flex-wrap lg:overflow-visible lg:pb-0"
+          className="m-0 flex w-full min-w-0 flex-wrap items-center gap-1.5 border-0 p-0 [min-inline-size:0] lg:w-auto"
         >
           {CATEGORY_TABS.map((tab) => {
             const isSelected = selectedCategory === tab.key;

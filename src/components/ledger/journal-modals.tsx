@@ -56,18 +56,18 @@ function JournalLinesEditor({
 }: JournalLinesEditorProps) {
   return (
     <div className="flex flex-col gap-2.5 lg:gap-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-[#DADCE0]">
-      <div className="hidden bg-[#F1F3F4] px-3 py-2.5 text-[12px] font-medium text-[#444746] lg:grid lg:grid-cols-[2.2fr_1fr_1fr_1.3fr_36px] lg:gap-2">
+      <div className="hidden bg-[#F1F3F4] px-3 py-2.5 text-[12px] font-medium text-[#444746] lg:grid lg:grid-cols-[2.2fr_1fr_1fr_1.3fr_36px] lg:gap-3">
         <span>Akun (Daftar Akun)</span>
         <span className="text-right">Debit (Rp)</span>
         <span className="text-right">Kredit (Rp)</span>
-        <span>Memo</span>
+        <span className="pl-2">Memo</span>
         <span className="sr-only">Hapus</span>
       </div>
 
       {lines.map((row, idx) => (
         <div
           key={`${keyPrefix}-${idx}`}
-          className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-3 lg:grid-cols-[2.2fr_1fr_1fr_1.3fr_36px] lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:border-t lg:bg-[#FFFFFF] lg:px-3 lg:py-2"
+          className="grid grid-cols-1 gap-2.5 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-3 lg:grid-cols-[2.2fr_1fr_1fr_1.3fr_36px] lg:items-center lg:gap-3 lg:rounded-none lg:border-0 lg:border-t lg:bg-[#FFFFFF] lg:px-3 lg:py-2"
         >
           <div className="flex min-w-0 flex-col gap-1">
             <label
@@ -81,7 +81,7 @@ function JournalLinesEditor({
                 id={`${keyPrefix}-acc-${idx}`}
                 value={row.accountId}
                 onChange={(e) => onChangeLine(idx, { accountId: e.target.value })}
-                className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] pr-8 pl-2.5 text-[13px] text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[38px] lg:text-[12px]"
+                className="w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] py-[13px] pr-8 pl-2.5 text-[13px] leading-5 text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:py-[9px] lg:text-[12px] lg:leading-[18px]"
               >
                 {accounts.map((acc) => (
                   <option key={acc.id} value={acc.id}>

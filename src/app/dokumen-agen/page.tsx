@@ -66,7 +66,8 @@ function ConfidenceBadge({ label, score }: { label: string; score: number }) {
 export default function DokumenAgenPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [busyDocId, setBusyDocId] = useState<string | null>(null);
@@ -89,8 +90,10 @@ export default function DokumenAgenPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Gagal memuat Dokumen Sumber");
       setDocuments((data.documents as SourceDocument[]) ?? []);
+      setHasLoaded(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Gagal memuat Dokumen Sumber");
+      setHasLoaded(true);
     } finally {
       setLoading(false);
     }
@@ -270,7 +273,7 @@ export default function DokumenAgenPage() {
 
         <Link
           href="/gerbang-persetujuan"
-          className="inline-flex min-h-[40px] w-fit items-center gap-1.5 rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-4 py-1.5 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
+          className="inline-flex min-h-[40px] w-fit shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[#DADCE0] bg-[#FFFFFF] px-4 py-1.5 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4]"
         >
           <span>Gerbang Persetujuan</span>
           <span className="font-metric inline-flex min-w-5 items-center justify-center rounded-full bg-[#FEF7E0] px-1.5 py-0.5 text-[11px] font-semibold text-[#8A4F00] tabular-nums">
@@ -292,14 +295,14 @@ export default function DokumenAgenPage() {
           data-testid="mobile-tab-dokumen"
           aria-selected={mobileTab === "dokumen"}
           onClick={() => setMobileTab("dokumen")}
-          className={`flex min-h-[48px] items-center justify-center gap-1.5 border-r border-[#747775] px-3 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out ${
+          className={`flex min-h-[48px] items-center justify-center gap-1.5 whitespace-nowrap border-r border-[#747775] px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-out sm:px-3 sm:text-[13px] ${
             mobileTab === "dokumen"
               ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
               : "bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
           }`}
         >
           {mobileTab === "dokumen" && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          <span className="tabular-nums">Dokumen Sumber ({documents.length})</span>
+          <span className="tabular-nums">Dokumen ({documents.length})</span>
         </button>
 
         <button
@@ -308,7 +311,7 @@ export default function DokumenAgenPage() {
           data-testid="mobile-tab-agen"
           aria-selected={mobileTab === "agen"}
           onClick={() => setMobileTab("agen")}
-          className={`flex min-h-[48px] items-center justify-center gap-1.5 px-3 text-[13px] font-medium leading-4 transition-colors duration-150 ease-out ${
+          className={`flex min-h-[48px] items-center justify-center gap-1.5 whitespace-nowrap px-2 text-[12px] font-medium leading-4 transition-colors duration-150 ease-out sm:px-3 sm:text-[13px] ${
             mobileTab === "agen"
               ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
               : "bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
@@ -412,7 +415,7 @@ export default function DokumenAgenPage() {
                     aria-label="Jenis Dokumen"
                     value={selectedType}
                     onChange={(e) => setSelectedType(e.target.value)}
-                    className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] py-2 pr-9 pl-3 text-[14px] font-medium text-[#1F1F1F] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/25 sm:min-h-[40px]"
+                    className="w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] py-[13px] pr-9 pl-3 text-[14px] font-medium leading-5 text-[#1F1F1F] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/25 sm:py-[9px]"
                   >
                     <option value="">Pilih jenis otomatis</option>
                     <option value="RECEIPT">Nota Belanja</option>
@@ -478,11 +481,15 @@ export default function DokumenAgenPage() {
                 )}
               </div>
               <span className="font-metric text-[12px] font-medium text-[#5F6368] tabular-nums">
-                {documents.length} dokumen
+                {hasLoaded ? `${documents.length} dokumen` : ""}
               </span>
             </div>
 
-            {documents.length === 0 ? (
+            {!hasLoaded && loading ? (
+              <div className="rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#5F6368]">
+                Memuat daftar Dokumen Sumber...
+              </div>
+            ) : documents.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#BDC1C6] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#444746]">
                 Belum ada Dokumen Sumber untuk{" "}
                 <strong className="font-semibold text-[#1F1F1F]">{context.entity.name}</strong>.
@@ -509,7 +516,7 @@ export default function DokumenAgenPage() {
                           )}
                           <div className="flex min-w-0 flex-col gap-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="break-all text-[14px] font-semibold leading-5 text-[#1F1F1F]">
+                              <h3 className="break-words text-[14px] font-semibold leading-5 text-[#1F1F1F] [overflow-wrap:anywhere]">
                                 {doc.fileName}
                               </h3>
                               <StatusBadge variant="neutral">{DOC_TYPE_LABELS[doc.documentType]}</StatusBadge>
@@ -518,17 +525,18 @@ export default function DokumenAgenPage() {
 
                             {!isBank && ex ? (
                               <div className="flex flex-wrap items-center gap-2 text-[12px] leading-4 text-[#444746]">
-                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
-                                  Pemasok: <strong className="font-semibold text-[#1F1F1F]">{ex.vendor}</strong>
+                                <span className="inline-flex max-w-full flex-wrap items-baseline gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2.5 py-1">
+                                  <span>Pemasok:</span>
+                                  <strong className="font-semibold text-[#1F1F1F]">{ex.vendor}</strong>
                                 </span>
-                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
-                                  Tanggal:{" "}
+                                <span className="inline-flex flex-wrap items-baseline gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2.5 py-1">
+                                  <span>Tanggal:</span>
                                   <strong className="font-metric font-semibold text-[#1F1F1F] tabular-nums">
                                     {formatDateId(ex.documentDate)}
                                   </strong>
                                 </span>
-                                <span className="inline-flex items-center gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2 py-0.5">
-                                  Total:{" "}
+                                <span className="inline-flex flex-wrap items-baseline gap-1 rounded-md border border-[#DADCE0] bg-[#F8F9FA] px-2.5 py-1">
+                                  <span>Total:</span>
                                   <strong className="font-metric font-semibold text-[#1F1F1F] tabular-nums">
                                     {formatIdr(ex.totalAmount)}
                                   </strong>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle, CheckCircle2, Edit3, FileText, Landmark, Lock,
+  AlertTriangle, CheckCircle2, ChevronDown, Edit3, FileText, Landmark, Lock,
   PauseCircle, ShieldCheck, XCircle,
 } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
@@ -68,6 +68,12 @@ function readNumberField(
 ): number | null {
   const val = record?.[key];
   return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+function formatRequestRationale(rationale: string | null | undefined, isPending: boolean): string {
+  if (!rationale) return "Tidak ada catatan pengajuan.";
+  if (isPending) return rationale;
+  return rationale.replace(/\s*[—–-]\s*menunggu persetujuan manusia\.?$/i, "").trim() || rationale;
 }
 
 function JournalLinesPreview({ entry }: { entry: JournalEntry }) {
@@ -231,16 +237,22 @@ function EditAndApprovePanel({
               <label htmlFor={`edit-acc-${reqId}-${idx}`} className="mb-1 block text-[11px] font-semibold text-[#5F6368] lg:hidden">
                 Akun Baris {idx + 1}
               </label>
-              <select
-                id={`edit-acc-${reqId}-${idx}`}
-                value={line.accountId}
-                onChange={(e) => updateLine(idx, { accountId: e.target.value })}
-                className={INPUT_CLASS}
-              >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>{acc.code} • {acc.name}</option>
-                ))}
-              </select>
+              <div className="relative flex items-center">
+                <select
+                  id={`edit-acc-${reqId}-${idx}`}
+                  value={line.accountId}
+                  onChange={(e) => updateLine(idx, { accountId: e.target.value })}
+                  className="w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] py-[13px] pr-8 pl-3 text-[14px] leading-5 text-[#1F1F1F] lg:py-[9px] lg:text-[13px] lg:leading-5"
+                >
+                  {accounts.map((acc) => (
+                    <option key={acc.id} value={acc.id}>{acc.code} • {acc.name}</option>
+                  ))}
+                </select>
+                <ChevronDown
+                  className="pointer-events-none absolute right-2.5 h-4 w-4 text-[#5F6368]"
+                  aria-hidden="true"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 lg:col-span-4">
@@ -321,7 +333,7 @@ function EditAndApprovePanel({
 export default function GerbangPersetujuanPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [tab, setTab] = useState<"PENDING" | "HISTORY">("PENDING");
@@ -467,7 +479,7 @@ export default function GerbangPersetujuanPage() {
       </section>
 
       <div
-        className="flex items-center gap-6 border-b border-[#DADCE0] lg:gap-8"
+        className="no-scrollbar flex items-center gap-4 overflow-x-auto border-b border-[#DADCE0] sm:gap-6 lg:gap-8"
         role="tablist"
         aria-label="Filter status persetujuan"
       >
@@ -488,13 +500,15 @@ export default function GerbangPersetujuanPage() {
               aria-controls="approval-tabpanel"
               data-testid={item.id}
               onClick={() => setTab(item.key)}
-              className={`inline-flex min-h-[48px] items-center justify-center border-b-[3px] px-1 text-[14px] leading-5 transition-colors duration-150 ease-out ${
+              className={`inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap border-b-[3px] px-1 text-[13px] leading-5 transition-colors duration-150 ease-out sm:text-[14px] ${
                 active
                   ? "border-[#1A73E8] font-semibold text-[#0B57D0]"
                   : "border-transparent font-medium text-[#444746] hover:text-[#1F1F1F]"
               }`}
             >
-              {item.label} (<span className="font-metric tabular-nums">{item.count}</span>)
+              <span className="whitespace-nowrap">
+                {item.label} (<span className="font-metric tabular-nums">{item.count}</span>)
+              </span>
             </button>
           );
         })}
@@ -604,7 +618,7 @@ export default function GerbangPersetujuanPage() {
                           Alasan / Rasional Pengajuan
                         </p>
                         <p className="mt-1.5 text-[13px] leading-5 text-[#1F1F1F]">
-                          {req.rationale || "Tidak ada catatan pengajuan."}
+                          {formatRequestRationale(req.rationale, isPending)}
                         </p>
                         {req.decisionReason && (
                           <p className="mt-2.5 border-t border-[#DADCE0] pt-2 text-[13px] leading-5 text-[#444746]">

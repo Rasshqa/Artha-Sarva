@@ -90,6 +90,15 @@ function formatSignedMutationAmount(mutation: BankMutation): string {
   return `${sign} ${formatIdr(Math.abs(mutation.amount))}`;
 }
 
+function formatAnomalyDescription(description: string): string {
+  return description
+    .replace(/\btaxHints\b/g, "Indikasi Pajak")
+    .replace(/\binvoiceNumber\b/g, "No. Faktur")
+    .replace(/\bdocumentDate\b/g, "Tanggal Dokumen")
+    .replace(/\btotalAmount\b/g, "Total Nominal")
+    .replace(/\bvendor\b/g, "Pemasok");
+}
+
 function getMutationAmountColor(mutation: BankMutation): string {
   if (mutation.direction === "CR") return "text-[#137333]";
   if (mutation.reconciliationStatus === "MISMATCHED") return "text-[#B3261E]";
@@ -107,6 +116,7 @@ export default function RekonsiliasiAnomaliPage() {
   const [runningDetect, setRunningDetect] = useState(false);
   const [proposingId, setProposingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedFileName, setSelectedFileName] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const fetchData = useCallback(async () => {
@@ -228,6 +238,7 @@ export default function RekonsiliasiAnomaliPage() {
         throw new Error(data.error || "Gagal mem-parsing file Mutasi Bank");
       }
       if (fileInputRef.current) fileInputRef.current.value = "";
+      setSelectedFileName("");
       showNotice(
         `Berhasil mengimpor ${data.mutations?.length ?? 0} baris Mutasi Bank dari ${file.name}.`,
       );
@@ -405,8 +416,20 @@ export default function RekonsiliasiAnomaliPage() {
               type="file"
               accept=".csv,.xlsx"
               aria-label="Impor Mutasi Bank CSV atau XLSX"
-              className="block min-h-[48px] w-full min-w-0 cursor-pointer rounded-lg border border-[#747775] bg-[#F8F9FA] px-2.5 py-2 text-[13px] text-[#444746] file:mr-2.5 file:rounded-full file:border-0 file:bg-[#F1F3F4] file:px-3 file:py-1 file:text-[12px] file:font-medium file:text-[#1F1F1F] hover:file:bg-[#DADCE0]/60 sm:w-56 lg:min-h-[40px] lg:py-1.5"
+              onChange={(e) => setSelectedFileName(e.target.files?.[0]?.name ?? "")}
+              className="sr-only"
             />
+            <label
+              htmlFor="bank-import-input"
+              className="inline-flex h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-[#747775] bg-[#F8F9FA] px-2.5 text-[13px] text-[#444746] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] sm:w-60 lg:h-10"
+            >
+              <span className="shrink-0 rounded-full bg-[#E8F0FE] px-3 py-1 text-[12px] font-medium text-[#0B57D0]">
+                Pilih File
+              </span>
+              <span className="min-w-0 truncate text-[12px] text-[#444746]">
+                {selectedFileName || "Belum ada file dipilih"}
+              </span>
+            </label>
           </div>
 
           <button
@@ -723,7 +746,7 @@ export default function RekonsiliasiAnomaliPage() {
                     </h3>
 
                     <p className="max-w-prose text-[13px] leading-[18px] text-[#444746] lg:text-[14px] lg:leading-5">
-                      {anom.description}
+                      {formatAnomalyDescription(anom.description)}
                     </p>
                   </div>
 

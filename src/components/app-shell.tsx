@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="sticky top-0 z-30 border-b border-[#DADCE0] bg-[#FFFFFF]"
       >
         {/* Desktop Top Utility Bar (>= 1024px) */}
-        <div className="hidden h-16 items-center justify-between gap-4 px-6 lg:flex xl:px-8">
+        <div className="hidden h-16 items-center justify-between gap-3 px-5 lg:flex xl:gap-4 xl:px-8">
           <div className="flex shrink-0 items-center">
             <Link
               href="/"
@@ -185,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 value={activeEntityId}
                 disabled={loadingContext || resetting}
                 onChange={(e) => void switchEntity(e.target.value)}
-                className="cursor-pointer appearance-none rounded-lg border border-[#DADCE0] bg-[#F8F9FA] py-1.5 pr-8 pl-3 text-[14px] font-medium leading-5 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/30 disabled:opacity-60"
+                className="min-w-[180px] max-w-[260px] cursor-pointer appearance-none truncate whitespace-nowrap rounded-lg border border-[#DADCE0] bg-[#F8F9FA] py-[9px] pr-8 pl-3 text-[14px] font-medium leading-5 text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] focus:border-[#1A73E8] focus:outline-none focus:ring-2 focus:ring-[#1A73E8]/30 disabled:opacity-60"
               >
                 {entities.map((entity) => (
                   <option key={entity.id} value={entity.id}>
@@ -451,7 +451,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div
           role="status"
           data-testid="workspace-notice"
-          className="flex items-center justify-between gap-4 border-b border-[#DADCE0] bg-[#E6F4EA] px-4 py-2.5 text-[13px] font-medium text-[#137333] lg:px-8"
+          className="relative z-20 flex items-center justify-between gap-4 border-b border-[#DADCE0] bg-[#E6F4EA] px-4 py-2.5 text-[13px] font-medium text-[#137333] lg:px-8"
         >
           <span>{notice}</span>
           <button
@@ -469,7 +469,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Desktop Left Navigation Rail (264px, #F8F9FA) */}
         <aside
           aria-label="Menu navigasi desktop"
-          className="hidden w-[264px] shrink-0 flex-col gap-6 border-r border-[#DADCE0] bg-[#F8F9FA] p-4 lg:flex"
+          className="hidden w-[264px] shrink-0 flex-col gap-6 border-r border-[#DADCE0] bg-[#F8F9FA] p-4 lg:sticky lg:top-16 lg:flex lg:h-[calc(100vh-4rem)] lg:overflow-y-auto"
         >
           <div>
             <button

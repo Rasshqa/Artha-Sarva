@@ -32,7 +32,7 @@ export default function JurnalBukuBesarPage() {
   const [searchQuery, setSearchQuery] = useState("");
 
   const [entries, setEntries] = useState<JournalEntry[]>([]);
-  const [loadingEntries, setLoadingEntries] = useState(false);
+  const [loadingEntries, setLoadingEntries] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [modalErrorMsg, setModalErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -333,7 +333,7 @@ export default function JurnalBukuBesarPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5 pb-36 lg:gap-6 lg:pb-8">
+    <div className="mx-auto flex max-w-6xl flex-col gap-5 pb-32 lg:gap-6 lg:pb-8">
       {/* Mobile Pembukuan Segmented Switcher (< 1024px) */}
       <PembukuanSwitcher />
 
@@ -462,14 +462,14 @@ export default function JurnalBukuBesarPage() {
       <div
         role="tablist"
         aria-label="Bagian Jurnal dan Akun"
-        className="flex w-full min-w-0 items-center gap-2 overflow-x-auto pb-0.5 lg:hidden"
+        className="flex w-full min-w-0 flex-wrap items-center gap-1.5 lg:hidden"
       >
         <button
           type="button"
           role="tab"
           aria-selected={mobileSubTab === "TERPOSTING"}
           onClick={() => setMobileSubTab("TERPOSTING")}
-          className={`inline-flex min-h-[48px] shrink-0 items-center rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ease-out ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-[12px] font-medium whitespace-nowrap transition-colors duration-150 ease-out ${
             mobileSubTab === "TERPOSTING"
               ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
               : "border border-[#DADCE0] bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
@@ -483,7 +483,7 @@ export default function JurnalBukuBesarPage() {
           role="tab"
           aria-selected={mobileSubTab === "DRAF"}
           onClick={() => setMobileSubTab("DRAF")}
-          className={`inline-flex min-h-[48px] shrink-0 items-center rounded-full px-4 text-[13px] font-medium whitespace-nowrap tabular-nums transition-colors duration-150 ease-out ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-[12px] font-medium whitespace-nowrap tabular-nums transition-colors duration-150 ease-out ${
             mobileSubTab === "DRAF"
               ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
               : "border border-[#DADCE0] bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
@@ -497,7 +497,7 @@ export default function JurnalBukuBesarPage() {
           role="tab"
           aria-selected={mobileSubTab === "COA"}
           onClick={() => setMobileSubTab("COA")}
-          className={`inline-flex min-h-[48px] shrink-0 items-center rounded-full px-4 text-[13px] font-medium whitespace-nowrap tabular-nums transition-colors duration-150 ease-out ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center rounded-full px-3 text-[12px] font-medium whitespace-nowrap tabular-nums transition-colors duration-150 ease-out ${
             mobileSubTab === "COA"
               ? "bg-[#D3E3FD] font-semibold text-[#041E49]"
               : "border border-[#DADCE0] bg-[#FFFFFF] text-[#444746] hover:bg-[#F1F3F4]"
@@ -550,7 +550,7 @@ export default function JurnalBukuBesarPage() {
           type="button"
           onClick={openNewDraftForm}
           data-testid="mobile-new-draft-fab"
-          className="m3-fab-shadow fixed right-4 bottom-24 z-30 inline-flex min-h-[56px] items-center gap-2 rounded-2xl bg-[#1A73E8] px-5 text-[14px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:hidden"
+          className="m3-fab-shadow fixed right-3 bottom-[88px] z-30 inline-flex h-12 items-center gap-2 rounded-2xl bg-[#1A73E8] px-4 text-[13px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:hidden"
         >
           <Plus className="h-5 w-5" aria-hidden="true" />
           <span>Buat Draf</span>

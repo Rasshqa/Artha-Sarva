@@ -84,7 +84,7 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-36 lg:gap-7 lg:pb-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 pb-32 lg:gap-7 lg:pb-8">
       {/* 1. Entity Header */}
       <section
         aria-labelledby="active-entity-heading"
@@ -363,8 +363,8 @@ export default function DashboardPage() {
           </Link>
         </header>
 
-        {/* Scrollable category chips on mobile, 5 equal tiles on desktop */}
-        <div className="flex w-full min-w-0 items-center gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-5 lg:items-stretch lg:gap-3 lg:overflow-visible lg:pb-0">
+        {/* Wrapped category chips on mobile, 5 equal tiles on desktop */}
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:grid lg:grid-cols-5 lg:items-stretch lg:gap-3">
           {countByCategory.map((item) => (
             <div
               key={item.category}
@@ -388,7 +388,7 @@ export default function DashboardPage() {
         href="/dokumen-agen?focus=upload"
         data-testid="mobile-upload-fab"
         aria-label="Unggah nota atau bukti transaksi baru"
-        className="m3-fab-shadow fixed right-4 bottom-24 z-30 inline-flex min-h-[56px] items-center gap-2 rounded-2xl bg-[#1A73E8] px-5 text-[14px] font-medium leading-5 text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:hidden"
+        className="m3-fab-shadow fixed right-3 bottom-[88px] z-30 inline-flex h-12 items-center gap-2 rounded-2xl bg-[#1A73E8] px-4 text-[13px] font-medium leading-5 text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:hidden"
       >
         <Plus className="h-5 w-5" aria-hidden="true" />
         <span>Unggah Nota</span>

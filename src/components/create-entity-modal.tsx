@@ -56,7 +56,7 @@ export function CreateEntityModal({
       onClose={handleClose}
       title="Tambah Entitas UMKM"
       description="Daftar Akun standar SAK EMKM dan Periode Akuntansi terbuka akan dibuat otomatis."
-      maxWidthClass="max-w-[460px]"
+      maxWidthClass="max-w-[500px]"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -79,7 +79,7 @@ export function CreateEntityModal({
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.3fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1.4fr_1fr]">
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="entity-tax-status"
@@ -97,7 +97,7 @@ export function CreateEntityModal({
                   setTaxStatus(val);
                   if (val === "PKP") setTaxpayerType("BADAN");
                 }}
-                className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] pr-9 pl-3 text-[14px] text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px] lg:text-[13px]"
+                className="w-full cursor-pointer appearance-none whitespace-nowrap rounded-lg border border-[#747775] bg-[#FFFFFF] py-[13px] pr-9 pl-3 text-[14px] leading-5 text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:py-[10px] lg:text-[13px] lg:leading-5"
               >
                 <option value="NON_PKP">Non-PKP (PPh Final 0,5%)</option>
                 <option value="PKP">PKP (PPN Masukan/Keluaran)</option>
@@ -124,7 +124,7 @@ export function CreateEntityModal({
                 onChange={(e) =>
                   setTaxpayerType(e.target.value as TaxpayerType)
                 }
-                className="min-h-[48px] w-full cursor-pointer appearance-none rounded-lg border border-[#747775] bg-[#FFFFFF] pr-9 pl-3 text-[14px] text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[42px] lg:text-[13px]"
+                className="w-full cursor-pointer appearance-none whitespace-nowrap rounded-lg border border-[#747775] bg-[#FFFFFF] py-[13px] pr-9 pl-3 text-[14px] leading-5 text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:py-[10px] lg:text-[13px] lg:leading-5"
               >
                 <option value="ORANG_PRIBADI">Orang Pribadi</option>
                 <option value="BADAN">Badan (CV / PT)</option>
