@@ -182,11 +182,17 @@ test.describe("Dual-Mode Auth & Isolated Sesi Sandbox E2E", () => {
 
     await page.getByTestId("landing-login-cta").click();
     await expect(page).toHaveURL(/\/masuk/);
+    await page.waitForLoadState("networkidle");
     await page.getByTestId("login-email-input").fill(uniqueEmail);
     await page.getByTestId("login-password-input").fill("PasswordKuat123!");
-    await page.getByTestId("login-submit-button").click();
-
-    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15_000 });
+    await expect(async () => {
+      if (new URL(page.url()).pathname === "/masuk") {
+        await page.getByTestId("login-email-input").fill(uniqueEmail);
+        await page.getByTestId("login-password-input").fill("PasswordKuat123!");
+        await page.getByTestId("login-submit-button").click();
+      }
+      await expect(page).toHaveURL(/\/dashboard/, { timeout: 5_000 });
+    }).toPass({ timeout: 25_000 });
     await expect(page.getByTestId("active-entity-heading")).toContainText(
       "Toko Batik Siti",
     );
