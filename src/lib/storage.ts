@@ -2,7 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { StorageBackend } from "@/types/domain";
 
-const LOCAL_STORAGE_ROOT = path.join(process.cwd(), ".local-storage");
+const LOCAL_STORAGE_ROOT = process.env.VERCEL
+  ? path.join("/tmp", "artha-sarva-storage")
+  : path.join(process.cwd(), ".local-storage");
 const DEFAULT_BUCKET = process.env.SUPABASE_STORAGE_BUCKET || "dokumen-sumber";
 
 function sanitizeFileName(fileName: string): string {

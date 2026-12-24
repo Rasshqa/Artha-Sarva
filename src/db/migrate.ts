@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { closePool, getDatabaseUrl, withTransaction } from "./pool";
+import { closePool, getDatabaseUrl, getPool, withTransaction } from "./pool";
 
 const migratedUrls = new Set<string>();
 let inflightMigration: Promise<void> | null = null;
@@ -11,6 +11,18 @@ function getMigrationsDir(): string {
 
 export async function runMigrations(): Promise<void> {
   const migrationsDir = getMigrationsDir();
+  if (!fs.existsSync(migrationsDir)) {
+    const res = await getPool().query<{ count: number }>(
+      "SELECT COUNT(*)::int AS count FROM schema_migrations",
+    );
+    if ((res.rows[0]?.count ?? 0) > 0) {
+      migratedUrls.add(getDatabaseUrl());
+      return;
+    }
+    throw new Error(
+      `Migrations directory not found at ${migrationsDir} and database has no applied migrations`,
+    );
+  }
   const files = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
