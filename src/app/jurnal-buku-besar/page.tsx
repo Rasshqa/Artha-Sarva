@@ -1,7 +1,7 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Lock, Plus, X } from "lucide-react";
+import { CalendarPlus, ChevronDown, Lock, Plus, X } from "lucide-react";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { ChartOfAccountsSection } from "@/components/ledger/chart-of-accounts-section";
 import { DraftJournalsPanel } from "@/components/ledger/draft-journals-panel";
@@ -12,6 +12,10 @@ import {
   emptyLines,
   type LineDraftRow,
 } from "@/components/ledger/journal-modals";
+import {
+  CreateAccountSheet,
+  CreatePeriodSheet,
+} from "@/components/ledger/period-account-modals";
 import { PostedLedgerTable } from "@/components/ledger/posted-ledger-table";
 import { PembukuanSwitcher } from "@/components/pembukuan-switcher";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -58,6 +62,11 @@ export default function JurnalBukuBesarPage() {
   const [showClosePeriod, setShowClosePeriod] = useState(false);
   const [closeRationale, setCloseRationale] = useState("");
 
+  // Periode Akuntansi & Daftar Akun creation sheets + switcher
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
+  const [showCreatePeriod, setShowCreatePeriod] = useState(false);
+  const [showCreateAccount, setShowCreateAccount] = useState(false);
+
   const fetchEntries = useCallback(async () => {
     if (!activeEntityId) return;
     setLoadingEntries(true);
@@ -91,11 +100,20 @@ export default function JurnalBukuBesarPage() {
   }
 
   const { entity, accounts, periods } = context;
-  const activePeriod = periods[0];
+  const activePeriod =
+    periods.find((p) => p.id === selectedPeriodId) ?? periods[0];
   const isPeriodOpen = activePeriod?.status === "TERBUKA";
 
-  const postedEntries = entries.filter((e) => e.status === "POSTED");
-  const nonPostedEntries = entries.filter((e) => e.status !== "POSTED");
+  const postedEntries = entries.filter(
+    (e) =>
+      e.status === "POSTED" &&
+      (!activePeriod || e.periodId === activePeriod.id),
+  );
+  const nonPostedEntries = entries.filter(
+    (e) =>
+      e.status !== "POSTED" &&
+      (!activePeriod || e.periodId === activePeriod.id),
+  );
 
   function openNewDraftForm() {
     setEditingDraftId(null);
@@ -351,6 +369,31 @@ export default function JurnalBukuBesarPage() {
 
         {/* Single-instance Period Status & Action Controls */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#FFFFFF] px-4 py-2.5 lg:justify-end lg:border-0 lg:bg-transparent lg:p-0">
+          {periods.length > 1 && (
+            <div className="relative flex min-w-0 items-center">
+              <label htmlFor="ledger-period-switcher" className="sr-only">
+                Pilih Periode Akuntansi
+              </label>
+              <select
+                id="ledger-period-switcher"
+                data-testid="ledger-period-switcher"
+                value={activePeriod?.id ?? ""}
+                onChange={(e) => setSelectedPeriodId(e.target.value)}
+                className="min-h-[48px] max-w-[200px] cursor-pointer appearance-none rounded-full border border-[#747775] bg-[#FFFFFF] pr-9 pl-4 text-[13px] font-medium text-[#1F1F1F] focus:border-[#0B57D0] focus:outline-none focus:ring-2 focus:ring-[#0B57D0]/25 lg:min-h-[40px]"
+              >
+                {periods.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} ({p.status === "TERBUKA" ? "Terbuka" : "Tutup Buku"})
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                className="pointer-events-none absolute right-3 h-4 w-4 text-[#5F6368]"
+                aria-hidden="true"
+              />
+            </div>
+          )}
+
           <StatusBadge
             testId="period-status-badge"
             variant={isPeriodOpen ? "success" : "warning"}
@@ -361,32 +404,44 @@ export default function JurnalBukuBesarPage() {
             {isPeriodOpen ? "Terbuka" : "Tutup Buku"}
           </StatusBadge>
 
-          {isPeriodOpen && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setModalErrorMsg(null);
-                  setShowClosePeriod(true);
-                }}
-                data-testid="request-close-period-button"
-                className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] lg:min-h-[40px] lg:text-[14px]"
-              >
-                <Lock className="h-3.5 w-3.5 text-[#444746]" aria-hidden="true" />
-                <span>Ajukan Tutup Buku</span>
-              </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCreatePeriod(true)}
+              data-testid="new-period-button"
+              className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] lg:min-h-[40px] lg:text-[14px]"
+            >
+              <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+              <span>Periode Baru</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={openNewDraftForm}
-                data-testid="new-draft-journal-button"
-                className="hidden min-h-[40px] items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] px-5 text-[14px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:inline-flex"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Buat Draf Jurnal</span>
-              </button>
-            </div>
-          )}
+            {isPeriodOpen && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalErrorMsg(null);
+                    setShowClosePeriod(true);
+                  }}
+                  data-testid="request-close-period-button"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] lg:min-h-[40px] lg:text-[14px]"
+                >
+                  <Lock className="h-3.5 w-3.5 text-[#444746]" aria-hidden="true" />
+                  <span>Ajukan Tutup Buku</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={openNewDraftForm}
+                  data-testid="new-draft-journal-button"
+                  className="hidden min-h-[40px] items-center justify-center gap-1.5 rounded-full bg-[#1A73E8] px-5 text-[14px] font-medium text-[#FFFFFF] transition-colors duration-150 ease-out hover:bg-[#1557B0] lg:inline-flex"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Buat Draf Jurnal</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -539,6 +594,7 @@ export default function JurnalBukuBesarPage() {
         accounts={accounts}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
+        onOpenCreateAccount={() => setShowCreateAccount(true)}
         className={`${
           mobileSubTab === "COA" ? "flex" : "hidden"
         } ${desktopTab === "BUKU_BESAR" ? "lg:flex" : "lg:hidden"}`}
@@ -613,6 +669,34 @@ export default function JurnalBukuBesarPage() {
         }}
         onRationaleChange={setCloseRationale}
         onSubmit={handleSubmitClosePeriod}
+      />
+
+      <CreatePeriodSheet
+        open={showCreatePeriod}
+        entityId={activeEntityId}
+        latestPeriod={periods[0]}
+        onClose={() => setShowCreatePeriod(false)}
+        onCreated={async (period) => {
+          setShowCreatePeriod(false);
+          setSelectedPeriodId(period.id);
+          await refreshContext();
+          showNotice(
+            `Periode Akuntansi "${period.label}" berhasil dibuka dan dicatat di Jejak Audit.`,
+          );
+        }}
+      />
+
+      <CreateAccountSheet
+        open={showCreateAccount}
+        entityId={activeEntityId}
+        onClose={() => setShowCreateAccount(false)}
+        onCreated={async (account) => {
+          setShowCreateAccount(false);
+          await refreshContext();
+          showNotice(
+            `Akun ${account.code} — ${account.name} berhasil ditambahkan ke Daftar Akun dan dicatat di Jejak Audit.`,
+          );
+        }}
       />
     </div>
   );

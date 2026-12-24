@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   CloudUpload,
+  Eye,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { AgentPanel } from "@/components/agent-panel";
 import { useArvaOptional } from "@/components/arva";
+import { DocumentPreviewModal } from "@/components/documents/document-preview-modal";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
@@ -78,6 +80,7 @@ export default function DokumenAgenPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
+  const [previewDoc, setPreviewDoc] = useState<SourceDocument | null>(null);
   const [mobileTab, setMobileTab] = useState<"dokumen" | "agen">("dokumen");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -688,6 +691,15 @@ export default function DokumenAgenPage() {
                           <div className="flex flex-col gap-2 border-t border-[#DADCE0] pt-3 sm:flex-row sm:flex-wrap sm:items-center">
                             <button
                               type="button"
+                              data-testid="preview-document-button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 py-2 text-[13px] font-medium text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] sm:min-h-[40px]"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Pratinjau Dokumen</span>
+                            </button>
+                            <button
+                              type="button"
                               disabled={busyDocId === doc.id}
                               onClick={() => handleDraftJournal(doc.id, false)}
                               className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#747775] bg-[#FFFFFF] px-4 py-2 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 sm:min-h-[40px]"
@@ -713,10 +725,21 @@ export default function DokumenAgenPage() {
                             File Mutasi Bank telah diproses ke daftar{" "}
                             <strong className="font-semibold text-[#1F1F1F]">Mutasi Bank</strong> ({doc.storageBackend}).
                           </span>
-                          <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 font-semibold text-[#0B57D0] hover:underline">
-                            <span>Buka Rekonsiliasi Bank</span>
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              data-testid="preview-document-button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-3.5 py-1.5 text-[12px] font-medium text-[#0B57D0] transition-colors hover:bg-[#F1F3F4] sm:min-h-[36px]"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Pratinjau File</span>
+                            </button>
+                            <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 font-semibold text-[#0B57D0] hover:underline">
+                              <span>Buka Rekonsiliasi Bank</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                          </div>
                         </div>
                       )}
                     </article>
@@ -737,6 +760,14 @@ export default function DokumenAgenPage() {
           />
         </div>
       </div>
+
+      <DocumentPreviewModal
+        open={Boolean(previewDoc)}
+        entityId={activeEntityId}
+        documentId={previewDoc?.id ?? null}
+        initialDocument={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }
