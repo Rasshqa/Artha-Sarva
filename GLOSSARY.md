@@ -16,6 +16,10 @@ _Avoid_: COA, account list, categories
 A bounded fiscal month or reporting window for an **Entitas** that progresses from *Terbuka* (open) to *Tutup Buku* (closed and locked).
 _Avoid_: Month, cycle, fiscal range
 
+**Sesi Sandbox**:
+A temporary, isolated demonstration workspace pre-seeded with synthetic **Entitas** that lets visitors test Artha Sarva without creating an account and without affecting other visitors' data.
+_Avoid_: Global demo, shared guest account, public demo DB
+
 ## Dokumen & Pencatatan Jurnal
 
 **Dokumen Sumber**:
@@ -65,6 +69,14 @@ _Avoid_: Confirmation popup, modal, review page
 **Jejak Audit**:
 An immutable chronological log recording every **Agen Pembukuan** tool call, **Gerbang Persetujuan** decision, actor, timestamp, rationale, and before/after state.
 _Avoid_: Activity log, history, system logs
+
+**Percakapan Agen**:
+A persistent multi-turn conversation thread between a human user and the **Agen Pembukuan** scoped to one **Entitas**, supporting live ledger queries, **Dokumen Sumber** ingestion, autonomous tool execution, and inline **Gerbang Persetujuan** cards.
+_Avoid_: Chatbot, live chat, AI chat, message box
+
+**Arva**:
+The interactive 2D mascot and visual persona of the **Agen Pembukuan** (a blue-and-white dragon wearing headphones and a gold `$` medallion) that reacts to real-time accounting states and guides UMKM users.
+_Avoid_: Bot icon, virtual assistant, decorative sticker
 
 ## Pelaporan & Pajak
 
