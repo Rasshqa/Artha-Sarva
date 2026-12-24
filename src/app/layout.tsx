@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Roboto } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
+import { ArvaProvider } from "@/components/arva";
 import { EntityProvider } from "@/components/entity-context";
 import { getServerWorkspaceSession } from "@/lib/auth/session";
 import { getEntityContext, listEntities } from "@/services/entities";
@@ -52,7 +53,9 @@ export default async function RootLayout({
           initialEntities={entities}
           initialContext={initialContext}
         >
-          <AppShell>{children}</AppShell>
+          <ArvaProvider>
+            <AppShell>{children}</AppShell>
+          </ArvaProvider>
         </EntityProvider>
       </body>
     </html>

@@ -14,6 +14,7 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { useArvaOptional } from "@/components/arva";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateTimeId } from "@/lib/format";
 import type {
@@ -69,6 +70,7 @@ export function AgentPanel({
   entityName: string;
   onRunFinished: () => Promise<void> | void;
 }) {
+  const arva = useArvaOptional();
   const [command, setCommand] = useState("");
   const [running, setRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -117,6 +119,7 @@ export function AgentPanel({
     instruction: string,
   ) => {
     setRunning(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     setLivePlan([]);
     setLiveSteps([]);
@@ -161,6 +164,26 @@ export function AgentPanel({
         } else if (event.type === "plan") {
           setLivePlan(event.steps);
         } else if (event.type === "tool_call_start") {
+          const toolName = event.toolName;
+          if (
+            toolName.includes("report") ||
+            toolName.includes("statement") ||
+            toolName.includes("tax")
+          ) {
+            arva?.setActivityState("report_processing");
+          } else if (
+            toolName.includes("anomal") ||
+            toolName.includes("reconcile") ||
+            toolName.includes("duplicate")
+          ) {
+            arva?.setActivityState("analyzing");
+          } else if (toolName.includes("extract") || toolName.includes("parse")) {
+            arva?.setActivityState("understanding");
+          } else if (event.toolCategory === "HITL_GATED") {
+            arva?.setActivityState("validating");
+          } else {
+            arva?.setActivityState("processing");
+          }
           setLiveSteps((prev) => [
             ...prev,
             {
@@ -195,7 +218,15 @@ export function AgentPanel({
           setLiveSummary(event.run.summary);
           setLiveApprovalIds(event.run.pendingApprovalIds);
           setSelectedRunId(event.run.id);
+          if (event.run.pendingApprovalIds.length > 0) {
+            arva?.setActivityState(null);
+          } else if (event.run.status === "FAILED") {
+            arva?.triggerReaction("alert", { durationMs: 4000 });
+          } else {
+            arva?.triggerReaction("success", { durationMs: 4000 });
+          }
         } else if (event.type === "run_error") {
+          arva?.triggerReaction("alert", { durationMs: 4000 });
           setErrorMsg(event.error);
         }
       };
@@ -230,10 +261,12 @@ export function AgentPanel({
       }
       await onRunFinished();
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(
         err instanceof Error ? err.message : "Gagal menjalankan Agen Pembukuan",
       );
     } finally {
+      arva?.setActivityState(null);
       setRunning(false);
     }
   };

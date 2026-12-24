@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { AgentPanel } from "@/components/agent-panel";
+import { useArvaOptional } from "@/components/arva";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
@@ -65,6 +66,7 @@ function ConfidenceBadge({ label, score }: { label: string; score: number }) {
 
 export default function DokumenAgenPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
+  const arva = useArvaOptional();
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -170,6 +172,7 @@ export default function DokumenAgenPage() {
       return;
     }
     setUploading(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const formData = new FormData();
@@ -195,15 +198,19 @@ export default function DokumenAgenPage() {
           : `Dokumen Sumber "${file.name}" berhasil diunggah dan diekstrak.`,
       );
       await fetchDocuments();
+      arva?.triggerReaction("understanding", { durationMs: 3200 });
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah file");
     } finally {
+      arva?.setActivityState(null);
       setUploading(false);
     }
   };
 
   const handleLoadSampleKit = async () => {
     setLoadingSample(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/entities/${activeEntityId}/sample-kit`, { method: "POST" });
@@ -213,15 +220,19 @@ export default function DokumenAgenPage() {
         `Sample Kit dimuat: ${data.documents?.length ?? 0} Dokumen Sumber, ${data.importedMutationCount ?? 0} Mutasi Bank BCA, dan ${data.anomalies?.length ?? 0} Anomali terdeteksi.`,
       );
       await Promise.all([fetchDocuments(), refreshContext()]);
+      arva?.setActivityState(null);
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal memuat Sample Kit");
     } finally {
+      arva?.setActivityState(null);
       setLoadingSample(false);
     }
   };
 
   const handleDraftJournal = async (docId: string, submitForApproval: boolean) => {
     setBusyDocId(docId);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const res = await fetch(
@@ -240,9 +251,14 @@ export default function DokumenAgenPage() {
           : `Draf Jurnal ${data.journal?.entryNumber ?? ""} berhasil dibuat di Jurnal & Buku Besar.`,
       );
       await refreshContext();
+      arva?.triggerReaction(submitForApproval ? "validating" : "understanding", {
+        durationMs: 3200,
+      });
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal membuat Draf Jurnal");
     } finally {
+      arva?.setActivityState(null);
       setBusyDocId(null);
     }
   };

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Download } from "lucide-react";
+import { useArvaOptional } from "@/components/arva";
 import { useEntityWorkspace } from "@/components/entity-context";
 import { AuditLogSection } from "@/components/reports/audit-log-section";
 import {
@@ -30,6 +31,7 @@ const MOBILE_TABS: { id: MobileReportTab; label: string }[] = [
 export default function LaporanPajakPage() {
   const { context, activeEntityId, refreshContext, showNotice } =
     useEntityWorkspace();
+  const arva = useArvaOptional();
 
   const [selectedPeriodId, setSelectedPeriodId] = useState<string>("");
   const [statements, setStatements] = useState<FinancialStatements | null>(
@@ -112,6 +114,17 @@ export default function LaporanPajakPage() {
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  const setArvaAmbient = arva?.setAmbientOverride;
+  const isBalanceSheetBalanced = statements?.balanceSheet.isBalanced;
+
+  useEffect(() => {
+    if (!setArvaAmbient || isBalanceSheetBalanced === undefined) return;
+    setArvaAmbient(isBalanceSheetBalanced ? "report_success" : "alert");
+    return () => {
+      setArvaAmbient(null);
+    };
+  }, [setArvaAmbient, isBalanceSheetBalanced]);
 
   const handleRequestFinalizeTax = async () => {
     if (!activeEntityId || !taxSummary) return;
