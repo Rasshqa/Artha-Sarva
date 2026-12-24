@@ -61,6 +61,37 @@ const RUN_STATUS_META: Record<
   },
 };
 
+function formatAdapterModeLabel(params: {
+  adapterMode: "LIVE" | "STUB";
+  modelId?: string | null;
+  fallbackUsed?: boolean;
+}): { label: string; variant: StatusBadgeVariant; testId: string } {
+  if (params.adapterMode === "LIVE") {
+    const model = params.modelId?.trim();
+    const label =
+      model === "gemini-2.5-flash"
+        ? "Gemini 2.5 Flash Live"
+        : model === "gemini-2.5-pro"
+          ? "Gemini 2.5 Pro Live"
+          : model
+            ? `Live: ${model}`
+            : "Gemini Live";
+    return { label, variant: "info", testId: "agent-mode-badge" };
+  }
+  if (params.fallbackUsed) {
+    return {
+      label: "Fallback Deterministik",
+      variant: "warning",
+      testId: "agent-fallback-badge",
+    };
+  }
+  return {
+    label: "Stub Deterministik",
+    variant: "neutral",
+    testId: "agent-mode-badge",
+  };
+}
+
 export function AgentPanel({
   entityId,
   entityName,
@@ -78,6 +109,11 @@ export function AgentPanel({
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   const [liveMode, setLiveMode] = useState<"LIVE" | "STUB" | null>(null);
+  const [liveModelId, setLiveModelId] = useState<string | null>(null);
+  const [liveFallbackUsed, setLiveFallbackUsed] = useState<boolean>(false);
+  const [liveFallbackReason, setLiveFallbackReason] = useState<string | null>(
+    null,
+  );
   const [liveInstruction, setLiveInstruction] = useState<string>("");
   const [livePlan, setLivePlan] = useState<string[]>([]);
   const [liveSteps, setLiveSteps] = useState<LiveStep[]>([]);
@@ -110,6 +146,9 @@ export function AgentPanel({
     setLiveApprovalIds([]);
     setLiveSummary("");
     setLiveInstruction("");
+    setLiveModelId(null);
+    setLiveFallbackUsed(false);
+    setLiveFallbackReason(null);
     setErrorMsg(null);
     void fetchRuns();
   }, [fetchRuns]);
@@ -127,6 +166,9 @@ export function AgentPanel({
     setLiveSummary("");
     setLiveInstruction(instruction);
     setLiveMode(null);
+    setLiveModelId(null);
+    setLiveFallbackUsed(false);
+    setLiveFallbackReason(null);
 
     try {
       const res = await fetch(`/api/entities/${entityId}/agent/run`, {
@@ -160,7 +202,12 @@ export function AgentPanel({
 
         if (event.type === "run_started") {
           setLiveMode(event.adapterMode);
+          setLiveModelId(event.modelId ?? null);
           setLiveInstruction(event.instruction);
+        } else if (event.type === "fallback_activated") {
+          setLiveMode("STUB");
+          setLiveFallbackUsed(true);
+          setLiveFallbackReason(event.reason);
         } else if (event.type === "plan") {
           setLivePlan(event.steps);
         } else if (event.type === "tool_call_start") {
@@ -309,6 +356,23 @@ export function AgentPanel({
   const displayAdapter = running
     ? liveMode
     : (activeRun?.adapterMode ?? null);
+  const displayModelId = running ? liveModelId : (activeRun?.modelId ?? null);
+  const displayFallbackUsed = running
+    ? liveFallbackUsed
+    : Boolean(activeRun?.fallbackUsed);
+  const displayFallbackReason = running
+    ? liveFallbackReason
+    : (activeRun?.fallbackReason ?? null);
+  const displayHitlOutcome = !running
+    ? (activeRun?.hitlOutcomeSummary ?? null)
+    : null;
+  const displayAdapterMeta = displayAdapter
+    ? formatAdapterModeLabel({
+        adapterMode: displayAdapter,
+        modelId: displayModelId,
+        fallbackUsed: displayFallbackUsed,
+      })
+    : null;
   const displayInstruction = running
     ? liveInstruction
     : (activeRun?.instruction ?? "");
@@ -337,7 +401,7 @@ export function AgentPanel({
                 Agen Pembukuan
               </h2>
               <StatusBadge variant="info">
-                10 Tool Otonom • 4 Gerbang HITL
+                13 Tool Otonom • 4 Gerbang HITL
               </StatusBadge>
             </div>
             <p className="text-[13px] leading-[18px] text-[#444746]">
@@ -458,14 +522,24 @@ export function AgentPanel({
                       {RUN_STATUS_META[displayStatus].label}
                     </StatusBadge>
                   )}
-                  {displayAdapter && (
-                    <StatusBadge variant="neutral">
-                      {displayAdapter === "LIVE"
-                        ? "Gemini 2.5 Flash Live"
-                        : "Stub Deterministik"}
+                  {displayAdapterMeta && (
+                    <StatusBadge
+                      testId={displayAdapterMeta.testId}
+                      variant={displayAdapterMeta.variant}
+                    >
+                      {displayAdapterMeta.label}
                     </StatusBadge>
                   )}
                 </div>
+                {displayFallbackUsed && displayFallbackReason && (
+                  <p
+                    data-testid="agent-fallback-notice"
+                    className="rounded-lg border border-[#F9AB00]/50 bg-[#FEF7E0] px-2.5 py-1.5 text-[12px] leading-4 text-[#8A4F00]"
+                  >
+                    Mode inferensi live beralih ke alur deterministik yang aman:{" "}
+                    {displayFallbackReason}
+                  </p>
+                )}
                 {displayInstruction && (
                   <p className="text-[12px] leading-4 text-[#444746]">
                     {displayInstruction}
@@ -613,6 +687,19 @@ export function AgentPanel({
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 </div>
+              </div>
+            )}
+
+            {displayHitlOutcome && (
+              <div
+                data-testid="agent-hitl-outcome"
+                className="flex items-start gap-2 rounded-xl border border-[#137333]/30 bg-[#E6F4EA] px-3.5 py-2.5 text-[13px] leading-[18px] text-[#137333]"
+              >
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{displayHitlOutcome}</span>
               </div>
             )}
 
