@@ -135,44 +135,52 @@ export async function getEntityContext(
   const entityRow = entityRes.rows[0];
   if (!entityRow) return null;
 
-  const [accountsRes, periodsRes, pendingRes, cashRes] = await Promise.all([
-    query<AccountRow>(
-      `SELECT id, entity_id, code, name, category, normal_balance, is_cash_or_bank, is_active
-       FROM chart_of_accounts
-       WHERE entity_id = $1
-       ORDER BY code ASC`,
-      [entityId],
-    ),
-    query<PeriodRow>(
-      `SELECT id, entity_id, label, start_date, end_date, status, closed_at
-       FROM accounting_periods
-       WHERE entity_id = $1
-       ORDER BY start_date DESC`,
-      [entityId],
-    ),
-    query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count
-       FROM approval_requests
-       WHERE entity_id = $1 AND status = 'PENDING'`,
-      [entityId],
-    ),
-    query<{ balance: string }>(
-      `SELECT COALESCE(SUM(jl.debit - jl.credit), 0)::text AS balance
-       FROM journal_lines jl
-       INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
-       INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
-       WHERE jl.entity_id = $1
-         AND je.status = 'POSTED'
-         AND coa.is_cash_or_bank = TRUE`,
-      [entityId],
-    ),
-  ]);
+  const [accountsRes, periodsRes, pendingRes, anomalyRes, cashRes] =
+    await Promise.all([
+      query<AccountRow>(
+        `SELECT id, entity_id, code, name, category, normal_balance, is_cash_or_bank, is_active
+         FROM chart_of_accounts
+         WHERE entity_id = $1
+         ORDER BY code ASC`,
+        [entityId],
+      ),
+      query<PeriodRow>(
+        `SELECT id, entity_id, label, start_date, end_date, status, closed_at
+         FROM accounting_periods
+         WHERE entity_id = $1
+         ORDER BY start_date DESC`,
+        [entityId],
+      ),
+      query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM approval_requests
+         WHERE entity_id = $1 AND status = 'PENDING'`,
+        [entityId],
+      ),
+      query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count
+         FROM anomalies
+         WHERE entity_id = $1 AND status IN ('OPEN', 'CORRECTION_PROPOSED')`,
+        [entityId],
+      ),
+      query<{ balance: string }>(
+        `SELECT COALESCE(SUM(jl.debit - jl.credit), 0)::text AS balance
+         FROM journal_lines jl
+         INNER JOIN journal_entries je ON je.id = jl.journal_entry_id
+         INNER JOIN chart_of_accounts coa ON coa.id = jl.account_id
+         WHERE jl.entity_id = $1
+           AND je.status = 'POSTED'
+           AND coa.is_cash_or_bank = TRUE`,
+        [entityId],
+      ),
+    ]);
 
   return {
     entity: mapEntity(entityRow),
     accounts: accountsRes.rows.map(mapAccount),
     periods: periodsRes.rows.map(mapPeriod),
     pendingApprovalCount: Number(pendingRes.rows[0]?.count ?? "0"),
+    openAnomalyCount: Number(anomalyRes.rows[0]?.count ?? "0"),
     cashBalance: Number(cashRes.rows[0]?.balance ?? "0"),
   };
 }
