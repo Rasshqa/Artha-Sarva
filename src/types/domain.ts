@@ -149,3 +149,127 @@ export interface AuditLog {
   afterState: Record<string, unknown> | null;
   createdAt: string;
 }
+
+export type SourceDocumentType =
+  | "RECEIPT"
+  | "INVOICE"
+  | "TRANSFER_PROOF"
+  | "BANK_STATEMENT"
+  | "OTHER";
+
+export type SourceDocumentStatus = "UPLOADED" | "EXTRACTED" | "PARSED" | "ERROR";
+
+export type StorageBackend = "SUPABASE" | "LOCAL";
+
+export interface ExtractedLineItem {
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+}
+
+export interface FieldConfidence {
+  vendor: number;
+  documentDate: number;
+  invoiceNumber: number;
+  totalAmount: number;
+  taxHints: number;
+}
+
+export interface ExtractedDocumentData {
+  vendor: string;
+  documentDate: string;
+  invoiceNumber: string;
+  lineItems: ExtractedLineItem[];
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  taxHints: string[];
+  fieldConfidences: FieldConfidence;
+  overallConfidence: number;
+  lowConfidenceFields: string[];
+  suggestedAccountCode: string;
+  suggestedPaymentAccountCode: string;
+  notes: string;
+}
+
+export interface SourceDocument {
+  id: string;
+  entityId: string;
+  documentType: SourceDocumentType;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  storagePath: string;
+  storageBackend: StorageBackend;
+  contentHash: string;
+  status: SourceDocumentStatus;
+  extractedData: ExtractedDocumentData | null;
+  confidenceScore: number | null;
+  isSyntheticSample: boolean;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type BankMutationDirection = "CR" | "DB";
+
+export type ReconciliationStatus = "UNMATCHED" | "MATCHED" | "MISMATCHED";
+
+export interface BankMutation {
+  id: string;
+  entityId: string;
+  sourceDocumentId: string | null;
+  bankName: string;
+  mutationDate: string;
+  description: string;
+  referenceNo: string;
+  direction: BankMutationDirection;
+  amount: number;
+  balanceAfter: number | null;
+  reconciliationStatus: ReconciliationStatus;
+  matchedJournalEntryId: string | null;
+  matchedJournalEntryNumber: string | null;
+  reconciliationNote: string;
+  createdAt: string;
+}
+
+export interface ReconciliationSummary {
+  total: number;
+  matched: number;
+  mismatched: number;
+  unmatched: number;
+  mutations: BankMutation[];
+}
+
+export type AnomalyClass =
+  | "DUPLICATE_DOCUMENT_OR_TX"
+  | "BANK_MUTATION_MISMATCH"
+  | "UNBALANCED_JOURNAL_OR_LEDGER"
+  | "UNUSUAL_TRANSACTION"
+  | "MISCLASSIFICATION_OR_TAX_RISK";
+
+export type AnomalySeverity = "KRITIS" | "PERINGATAN" | "INFO";
+
+export type AnomalyStatus =
+  | "OPEN"
+  | "CORRECTION_PROPOSED"
+  | "RESOLVED"
+  | "DISMISSED";
+
+export interface Anomaly {
+  id: string;
+  entityId: string;
+  anomalyClass: AnomalyClass;
+  severity: AnomalySeverity;
+  status: AnomalyStatus;
+  title: string;
+  description: string;
+  dedupeKey: string;
+  relatedDocumentId: string | null;
+  relatedJournalEntryId: string | null;
+  relatedBankMutationId: string | null;
+  proposedCorrectionApprovalId: string | null;
+  metadata: Record<string, unknown>;
+  detectedAt: string;
+  resolvedAt: string | null;
+}
