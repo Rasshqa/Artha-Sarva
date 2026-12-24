@@ -1345,6 +1345,19 @@ export async function decideApprovalRequest(
             journalStatus: "REJECTED",
           };
         }
+      } else if (reqRow.request_type === "FINALIZE_TAX_SUMMARY") {
+        await client.query(
+          `UPDATE tax_summaries
+           SET status = 'DRAFT',
+               approval_request_id = NULL,
+               updated_at = now()
+           WHERE entity_id = $1 AND approval_request_id = $2 AND status = 'PENDING_APPROVAL'`,
+          [entityId, reqRow.id],
+        );
+        afterState = {
+          ...afterState,
+          taxSummaryStatus: "DRAFT",
+        };
       }
 
       await client.query(
@@ -1588,9 +1601,29 @@ export async function decideApprovalRequest(
       return;
     }
 
-    // FINALIZE_TAX_SUMMARY (ready for Ticket #5)
+    // FINALIZE_TAX_SUMMARY
+    const taxSummaryId =
+      typeof reqRow.proposed_state?.taxSummaryId === "string"
+        ? reqRow.proposed_state.taxSummaryId
+        : null;
+
+    const taxUpdateRes = await client.query<{ id: string }>(
+      `UPDATE tax_summaries
+       SET status = 'FINALIZED',
+           finalized_at = now(),
+           finalized_by = $1,
+           updated_at = now()
+       WHERE entity_id = $2
+         AND (approval_request_id = $3 OR ($4::uuid IS NOT NULL AND id = $4::uuid))
+       RETURNING id`,
+      [parsed.actor, entityId, reqRow.id, taxSummaryId],
+    );
+    const finalizedTaxId = taxUpdateRes.rows[0]?.id ?? taxSummaryId;
+
     const afterState = {
       ...(reqRow.proposed_state ?? {}),
+      taxSummaryId: finalizedTaxId,
+      status: "FINALIZED",
       finalized: true,
       finalizedBy: parsed.actor,
     };
@@ -1615,8 +1648,8 @@ export async function decideApprovalRequest(
       entityId,
       actor: parsed.actor,
       action: `${finalApprovalStatus}_FINALIZE_TAX_SUMMARY`,
-      targetType: "APPROVAL_REQUEST",
-      targetId: reqRow.id,
+      targetType: "TAX_SUMMARY",
+      targetId: finalizedTaxId ?? reqRow.id,
       rationale: parsed.reason || reqRow.rationale,
       beforeState: reqRow.before_state,
       afterState,

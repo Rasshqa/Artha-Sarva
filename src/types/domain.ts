@@ -273,3 +273,89 @@ export interface Anomaly {
   detectedAt: string;
   resolvedAt: string | null;
 }
+
+export type TaxRegulationCategory =
+  | "PP_55_2022"
+  | "UU_HPP"
+  | "PMK_PPN"
+  | "SAK_EMKM";
+
+export interface TaxRegulationCitation {
+  id: string;
+  code: string;
+  title: string;
+  category: TaxRegulationCategory;
+  articleRef: string;
+  summary: string;
+  url: string;
+}
+
+export interface FinancialStatementLine {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  category: AccountCategory;
+  normalBalance: NormalBalance;
+  debitTotal: number;
+  creditTotal: number;
+  balance: number;
+}
+
+export interface IncomeStatement {
+  revenues: FinancialStatementLine[];
+  expenses: FinancialStatementLine[];
+  totalRevenue: number;
+  totalExpenses: number;
+  netIncome: number;
+}
+
+export interface BalanceSheet {
+  assets: FinancialStatementLine[];
+  liabilities: FinancialStatementLine[];
+  equity: FinancialStatementLine[];
+  currentPeriodEarnings: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  totalEquity: number;
+  totalLiabilitiesAndEquity: number;
+  difference: number;
+  isBalanced: boolean;
+}
+
+export interface FinancialStatements {
+  entity: Entity;
+  period: AccountingPeriod;
+  generatedAt: string;
+  postedJournalCount: number;
+  incomeStatement: IncomeStatement;
+  balanceSheet: BalanceSheet;
+}
+
+export type TaxRegime = "PPH_FINAL_UMKM" | "PPN_PKP";
+export type TaxSummaryStatus = "DRAFT" | "PENDING_APPROVAL" | "FINALIZED";
+
+export interface TaxSummary {
+  id: string;
+  entityId: string;
+  periodId: string;
+  periodLabel: string;
+  taxRegime: TaxRegime;
+  taxpayerType: TaxpayerType;
+  status: TaxSummaryStatus;
+  periodGrossTurnover: number;
+  cumulativeAnnualTurnover: number;
+  exemptTurnover: number;
+  taxableBase: number;
+  taxRate: number;
+  ppnMasukan: number;
+  ppnKeluaran: number;
+  netTaxPayable: number;
+  ppnPosition: "KURANG_BAYAR" | "LEBIH_BAYAR" | "NIHIL" | null;
+  calculationNotes: string;
+  citations: TaxRegulationCitation[];
+  approvalRequestId: string | null;
+  finalizedAt: string | null;
+  finalizedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
