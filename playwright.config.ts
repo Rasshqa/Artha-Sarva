@@ -44,7 +44,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `DATABASE_URL="${process.env.E2E_DATABASE_URL ?? "postgresql://arthasarva:arthasarva@127.0.0.1:55432/arthasarva_e2e"}" USE_STUB_GEMINI=true pnpm exec next dev -p ${PORT} -H 127.0.0.1`,
+    command: `DATABASE_URL="${process.env.E2E_DATABASE_URL ?? "postgresql://arthasarva:arthasarva@127.0.0.1:55432/arthasarva_e2e"}" USE_STUB_GEMINI=true FORCE_LOCAL_AUTH=true pnpm exec next ${process.env.CI ? "start" : "dev"} -p ${PORT} -H 127.0.0.1`,
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

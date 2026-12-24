@@ -8,6 +8,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint src tests",
+    "check:guardrails": "node scripts/check-guardrails.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:reset-demo": "tsx src/db/reset-cli.ts",

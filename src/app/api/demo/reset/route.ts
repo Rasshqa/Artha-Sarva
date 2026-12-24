@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const session = await resolveSessionFromRequest(request, {
       createSandboxIfMissing: true,
     });
-    if (!session || session.mode !== "SANDBOX") {
+    if (session?.mode !== "SANDBOX") {
       return NextResponse.json(
         { error: "Reset Data Demo hanya tersedia pada Sesi Sandbox." },
         { status: 403 },
