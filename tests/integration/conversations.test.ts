@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "@/db/migrate";
-import { closePool, query } from "@/db/pool";
+import { closePool, query, withTransaction } from "@/db/pool";
 import { DEMO_ENTITY_IDS, ensureSandboxSeeded, resetDemoData } from "@/db/seed";
 import { type GeminiAdapter, setGeminiAdapter } from "@/lib/ai/gemini-adapter";
 import {
@@ -45,82 +45,96 @@ describe("Percakapan Agen persistence, owner_scope, attachments, streaming & HIT
     return res.rows[0].owner_scope;
   }
 
+  async function cleanupScopes(scopes: string[]) {
+    await withTransaction(async (client) => {
+      await client.query("SET LOCAL app.allow_demo_reset = 'true'");
+      await client.query(
+        "DELETE FROM entities WHERE owner_scope = ANY($1::text[])",
+        [scopes],
+      );
+    });
+  }
+
   it("persists threads and multi-turn messages per Entitas with strict owner_scope isolation", async () => {
     const scopeA = "demo:conv-scope-a";
     const scopeB = "demo:conv-scope-b";
-    await ensureSandboxSeeded(scopeA);
-    await ensureSandboxSeeded(scopeB);
+    try {
+      await ensureSandboxSeeded(scopeA);
+      await ensureSandboxSeeded(scopeB);
 
-    const entitiesA = await listEntities(scopeA);
-    const entitiesB = await listEntities(scopeB);
-    const entityA = entitiesA[0].id;
-    const entityA2 = entitiesA[1].id;
-    const entityB = entitiesB[0].id;
+      const entitiesA = await listEntities(scopeA);
+      const entitiesB = await listEntities(scopeB);
+      const entityA = entitiesA[0].id;
+      const entityA2 = entitiesA[1].id;
+      const entityB = entitiesB[0].id;
 
-    const conv = await createConversation(entityA, scopeA, {
-      createdBy: "Rina (Pemilik UMKM)",
-    });
-    expect(conv.entityId).toBe(entityA);
-    expect(conv.ownerScope).toBe(scopeA);
+      const conv = await createConversation(entityA, scopeA, {
+        createdBy: "Rina (Pemilik UMKM)",
+      });
+      expect(conv.entityId).toBe(entityA);
+      expect(conv.ownerScope).toBe(scopeA);
 
-    // Cross-scope and cross-Entitas reads must fail or return null
-    await expect(listConversations(entityA, scopeB)).rejects.toMatchObject({
-      statusCode: 404,
-    });
-    expect(await getConversation(entityA2, scopeA, conv.id)).toBeNull();
-    await expect(getConversation(entityA, scopeB, conv.id)).rejects.toMatchObject({
-      statusCode: 404,
-    });
+      // Cross-scope and cross-Entitas reads must fail or return null
+      await expect(listConversations(entityA, scopeB)).rejects.toMatchObject({
+        statusCode: 404,
+      });
+      expect(await getConversation(entityA2, scopeA, conv.id)).toBeNull();
+      await expect(getConversation(entityA, scopeB, conv.id)).rejects.toMatchObject({
+        statusCode: 404,
+      });
 
-    const events: AgentChatStreamEvent[] = [];
-    const turn1 = await sendConversationMessage(entityA, scopeA, conv.id, {
-      content: "Berapa laba bersih dan saldo kas saat ini?",
-      actorLabel: "Rina (Pemilik UMKM)",
-      currentRoute: "/dashboard",
-      onEvent: (e) => events.push(e),
-    });
+      const events: AgentChatStreamEvent[] = [];
+      const turn1 = await sendConversationMessage(entityA, scopeA, conv.id, {
+        content: "Berapa laba bersih dan saldo kas saat ini?",
+        actorLabel: "Rina (Pemilik UMKM)",
+        currentRoute: "/dashboard",
+        onEvent: (e) => events.push(e),
+      });
 
-    expect(turn1.conversation.title).toContain("Berapa laba bersih");
-    expect(turn1.assistantMessage.toolCallsSummary.length).toBeGreaterThanOrEqual(1);
-    expect(
-      turn1.assistantMessage.toolCallsSummary.some(
-        (tc) => tc.toolName === "generate_financial_statements",
-      ),
-    ).toBe(true);
-    expect(turn1.assistantMessage.content).toContain("Laporan Keuangan");
-    expect(turn1.assistantMessage.contextMetadata.currentRoute).toBe("/dashboard");
+      expect(turn1.conversation.title).toContain("Berapa laba bersih");
+      expect(turn1.assistantMessage.toolCallsSummary.length).toBeGreaterThanOrEqual(1);
+      expect(
+        turn1.assistantMessage.toolCallsSummary.some(
+          (tc) => tc.toolName === "generate_financial_statements",
+        ),
+      ).toBe(true);
+      expect(turn1.assistantMessage.content).toContain("Laporan Keuangan");
+      expect(turn1.assistantMessage.contextMetadata.currentRoute).toBe("/dashboard");
 
-    // Verify expected NDJSON stream event sequence
-    const eventTypes = events.map((e) => e.type);
-    expect(eventTypes).toContain("message_started");
-    expect(eventTypes).toContain("plan");
-    expect(eventTypes).toContain("tool_call_start");
-    expect(eventTypes).toContain("tool_call_result");
-    expect(eventTypes).toContain("text_delta");
-    expect(eventTypes).toContain("message_completed");
+      // Verify expected NDJSON stream event sequence
+      const eventTypes = events.map((e) => e.type);
+      expect(eventTypes).toContain("message_started");
+      expect(eventTypes).toContain("plan");
+      expect(eventTypes).toContain("tool_call_start");
+      expect(eventTypes).toContain("tool_call_result");
+      expect(eventTypes).toContain("text_delta");
+      expect(eventTypes).toContain("message_completed");
 
-    // Second turn: tax Q&A persists inside same thread
-    const turn2 = await sendConversationMessage(entityA, scopeA, conv.id, {
-      content: "Bagaimana estimasi pajak PP 55/2022 periode ini?",
-      actorLabel: "Rina (Pemilik UMKM)",
-      currentRoute: "/laporan-pajak",
-    });
-    expect(
-      turn2.assistantMessage.toolCallsSummary.some(
-        (tc) => tc.toolName === "calculate_preliminary_tax",
-      ),
-    ).toBe(true);
-    expect(
-      turn2.assistantMessage.toolCallsSummary.some(
-        (tc) => tc.toolName === "search_tax_regulation",
-      ),
-    ).toBe(true);
+      // Second turn: tax Q&A persists inside same thread
+      const turn2 = await sendConversationMessage(entityA, scopeA, conv.id, {
+        content: "Bagaimana estimasi pajak PP 55/2022 periode ini?",
+        actorLabel: "Rina (Pemilik UMKM)",
+        currentRoute: "/laporan-pajak",
+      });
+      expect(
+        turn2.assistantMessage.toolCallsSummary.some(
+          (tc) => tc.toolName === "calculate_preliminary_tax",
+        ),
+      ).toBe(true);
+      expect(
+        turn2.assistantMessage.toolCallsSummary.some(
+          (tc) => tc.toolName === "search_tax_regulation",
+        ),
+      ).toBe(true);
 
-    const loaded = await getConversation(entityA, scopeA, conv.id);
-    expect(loaded).not.toBeNull();
-    expect(loaded?.messages).toHaveLength(4);
-    expect(loaded?.conversation.messageCount).toBe(4);
-    expect(await listConversations(entityB, scopeB)).toHaveLength(0);
+      const loaded = await getConversation(entityA, scopeA, conv.id);
+      expect(loaded).not.toBeNull();
+      expect(loaded?.messages).toHaveLength(4);
+      expect(loaded?.conversation.messageCount).toBe(4);
+      expect(await listConversations(entityB, scopeB)).toHaveLength(0);
+    } finally {
+      await cleanupScopes([scopeA, scopeB]);
+    }
   });
 
   it("rejects cross-Entitas attachmentDocumentIds and activePeriodId references", async () => {
