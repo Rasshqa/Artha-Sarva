@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-pnpm run lint && pnpm typecheck
+pnpm run lint && pnpm typecheck && pnpm check:guardrails

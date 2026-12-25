@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { proposeCorrectionForAnomaly } from "@/services/anomalies";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +11,12 @@ export async function POST(
 ) {
   try {
     const { id, anomalyId } = await context.params;
-    const body = (await request.json().catch(() => ({}))) as {
-      actor?: string;
-    };
-    const result = await proposeCorrectionForAnomaly(id, anomalyId, body.actor);
+    const session = await requireEntityAccess(request, id);
+    const result = await proposeCorrectionForAnomaly(
+      id,
+      anomalyId,
+      session.actorLabel,
+    );
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     return handleApiError(

@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
+import { toIsoDate } from "@/lib/format";
 import { writeAuditLog } from "@/services/audit";
 import type {
   AccountCategory,
@@ -47,7 +48,7 @@ export const createDraftJournalSchema = z.object({
   rationale: z.string().trim().max(600).optional().default(""),
   sourceType: z.enum(["MANUAL", "AGENT"]).optional().default("MANUAL"),
   sourceDocumentId: z.string().uuid().nullable().optional(),
-  createdBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  createdBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal wajib memiliki minimal 2 baris (Debit dan Kredit)"),
@@ -64,14 +65,14 @@ export const updateDraftJournalSchema = z.object({
     .min(3, "Deskripsi jurnal minimal 3 karakter")
     .max(300, "Deskripsi jurnal maksimal 300 karakter"),
   rationale: z.string().trim().max(600).optional().default(""),
-  updatedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  updatedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal wajib memiliki minimal 2 baris (Debit dan Kredit)"),
 });
 
 export const submitApprovalSchema = z.object({
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   rationale: z.string().trim().max(600).optional(),
   evidenceSummary: z
     .array(
@@ -99,14 +100,14 @@ export const requestCorrectionSchema = z.object({
     .trim()
     .min(5, "Alasan Jurnal Koreksi wajib diisi (minimal 5 karakter)")
     .max(600),
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   lines: z
     .array(journalLineInputSchema)
     .min(2, "Jurnal Koreksi wajib memiliki minimal 2 baris"),
 });
 
 export const requestClosePeriodSchema = z.object({
-  requestedBy: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  requestedBy: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   rationale: z
     .string()
     .trim()
@@ -116,7 +117,7 @@ export const requestClosePeriodSchema = z.object({
 
 export const decideApprovalSchema = z.object({
   decision: z.enum(["APPROVE", "EDIT_AND_APPROVE", "REJECT"]),
-  actor: z.string().trim().min(1).max(80).optional().default("Akuntan"),
+  actor: z.string().trim().min(1).max(140).optional().default("Akuntan"),
   reason: z.string().trim().max(600).optional().default(""),
   editedJournal: z
     .object({
@@ -202,11 +203,6 @@ interface ApprovalRow {
   decision_reason: string | null;
   decided_at: Date | string | null;
   created_at: Date | string;
-}
-
-function toIsoDate(value: Date | string): string {
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  return String(value).slice(0, 10);
 }
 
 function toIsoTimestamp(value: Date | string | null): string | null {
@@ -1287,6 +1283,235 @@ export async function getApprovalRequest(
   return hydrated ?? null;
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function syncAgentRunsForDecidedApproval(
+  client: PoolClient,
+  params: {
+    entityId: string;
+    approvalId: string;
+    actor: string;
+  },
+): Promise<void> {
+  const runsRes = await client.query<{
+    id: string;
+    pending_approval_ids: unknown;
+    summary: string;
+  }>(
+    `SELECT id, pending_approval_ids, summary
+     FROM agent_runs
+     WHERE entity_id = $1
+       AND status = 'AWAITING_APPROVAL'
+       AND pending_approval_ids ? $2
+     FOR UPDATE`,
+    [params.entityId, params.approvalId],
+  );
+
+  for (const runRow of runsRes.rows) {
+    const rawIds = Array.isArray(runRow.pending_approval_ids)
+      ? runRow.pending_approval_ids
+      : [];
+    const approvalIds = rawIds.filter(
+      (value): value is string =>
+        typeof value === "string" && UUID_RE.test(value),
+    );
+    if (approvalIds.length === 0) continue;
+
+    const statusesRes = await client.query<{
+      id: string;
+      status: ApprovalRequestStatus;
+      request_type: ApprovalRequestType;
+      decision_by: string | null;
+      decision_reason: string | null;
+    }>(
+      `SELECT id, status, request_type, decision_by, decision_reason
+       FROM approval_requests
+       WHERE entity_id = $1 AND id = ANY($2::uuid[])`,
+      [params.entityId, approvalIds],
+    );
+
+    if (statusesRes.rows.some((row) => row.status === "PENDING")) {
+      continue;
+    }
+
+    let approvedCount = 0;
+    let editedCount = 0;
+    let rejectedCount = 0;
+    const actors = new Set<string>();
+    for (const row of statusesRes.rows) {
+      if (row.status === "APPROVED") approvedCount += 1;
+      else if (row.status === "EDITED_AND_APPROVED") editedCount += 1;
+      else if (row.status === "REJECTED") rejectedCount += 1;
+      if (row.decision_by?.trim()) {
+        actors.add(row.decision_by.trim());
+      }
+    }
+
+    const parts: string[] = [];
+    if (approvedCount > 0) parts.push(`${approvedCount} disetujui`);
+    if (editedCount > 0) parts.push(`${editedCount} diubah & disetujui`);
+    if (rejectedCount > 0) parts.push(`${rejectedCount} ditolak`);
+    const actorClause =
+      actors.size > 0 ? ` (diputuskan oleh ${[...actors].join(", ")})` : "";
+    const outcomeSummary =
+      parts.length > 0
+        ? `Hasil Gerbang Persetujuan: ${parts.join(", ")}${actorClause}.`
+        : "Hasil Gerbang Persetujuan: seluruh pengajuan terkait telah selesai diproses.";
+
+    const updated = await client.query<{ id: string }>(
+      `UPDATE agent_runs
+       SET status = 'COMPLETED',
+           summary = CASE
+             WHEN length(trim(summary)) > 0 THEN summary || E'\\n' || $1
+             ELSE $1
+           END,
+           hitl_outcome_summary = $1,
+           hitl_synced_at = now(),
+           completed_at = COALESCE(completed_at, now())
+       WHERE id = $2
+         AND entity_id = $3
+         AND status = 'AWAITING_APPROVAL'
+       RETURNING id`,
+      [outcomeSummary, runRow.id, params.entityId],
+    );
+
+    if (updated.rows.length > 0) {
+      await writeAuditLog(client, {
+        entityId: params.entityId,
+        actor: params.actor,
+        action: "SYNC_AGENT_RUN_COMPLETED",
+        targetType: "AGENT_RUN",
+        targetId: runRow.id,
+        rationale: outcomeSummary,
+        beforeState: {
+          status: "AWAITING_APPROVAL",
+          pendingApprovalIds: approvalIds,
+        },
+        afterState: {
+          status: "COMPLETED",
+          approvedCount,
+          editedCount,
+          rejectedCount,
+          decisions: statusesRes.rows.map((r) => ({
+            approvalId: r.id,
+            requestType: r.request_type,
+            status: r.status,
+            decisionBy: r.decision_by,
+            decisionReason: r.decision_reason,
+          })),
+        },
+      });
+    }
+  }
+
+  // Also append an idempotent decision outcome update to any originating Percakapan Agen thread.
+  const convRes = await client.query<{
+    id: string;
+    owner_scope: string;
+  }>(
+    `SELECT DISTINCT c.id, c.owner_scope
+     FROM agent_conversations c
+     JOIN agent_messages m ON m.conversation_id = c.id
+     LEFT JOIN agent_runs r ON r.id = m.agent_run_id AND r.entity_id = c.entity_id
+     WHERE c.entity_id = $1
+       AND (
+         m.approval_request_ids ? $2
+         OR (r.id IS NOT NULL AND r.pending_approval_ids ? $2)
+       )`,
+    [params.entityId, params.approvalId],
+  );
+  if (convRes.rows.length === 0) return;
+
+  const decidedRes = await client.query<{
+    id: string;
+    request_type: ApprovalRequestType;
+    status: ApprovalRequestStatus;
+    decision_by: string | null;
+    decision_reason: string | null;
+    entry_number: string | null;
+    period_label: string | null;
+  }>(
+    `SELECT ar.id,
+            ar.request_type,
+            ar.status,
+            ar.decision_by,
+            ar.decision_reason,
+            je.entry_number,
+            ap.label AS period_label
+     FROM approval_requests ar
+     LEFT JOIN journal_entries je ON je.id = ar.target_journal_entry_id AND je.entity_id = ar.entity_id
+     LEFT JOIN accounting_periods ap ON ap.id = ar.target_period_id AND ap.entity_id = ar.entity_id
+     WHERE ar.entity_id = $1 AND ar.id = $2
+     LIMIT 1`,
+    [params.entityId, params.approvalId],
+  );
+  const decided = decidedRes.rows[0];
+  if (!decided || decided.status === "PENDING") return;
+
+  const typeLabel: Record<ApprovalRequestType, string> = {
+    POST_JOURNAL: "Posting Jurnal",
+    CORRECTION_JOURNAL: "Jurnal Koreksi",
+    CLOSE_PERIOD: "Tutup Buku",
+    FINALIZE_TAX_SUMMARY: "Finalisasi Ringkasan Pajak",
+  };
+  const statusLabel: Record<Exclude<ApprovalRequestStatus, "PENDING">, string> = {
+    APPROVED: "Disetujui",
+    EDITED_AND_APPROVED: "Diubah & Disetujui",
+    REJECTED: "Ditolak",
+  };
+  const targetDetail = decided.entry_number
+    ? ` (${decided.entry_number})`
+    : decided.period_label
+      ? ` (${decided.period_label})`
+      : "";
+  const reasonClause = decided.decision_reason?.trim()
+    ? ` · Alasan: ${decided.decision_reason.trim()}`
+    : "";
+  const actorLabel = decided.decision_by?.trim() || params.actor;
+  const messageText = `Pembaruan Gerbang Persetujuan — **${typeLabel[decided.request_type]}${targetDetail}**: **${statusLabel[decided.status]}** oleh ${actorLabel}${reasonClause}.`;
+
+  for (const conv of convRes.rows) {
+    const existingUpdate = await client.query<{ id: string }>(
+      `SELECT id FROM agent_messages
+       WHERE conversation_id = $1
+         AND entity_id = $2
+         AND context_metadata->>'eventKind' = 'HITL_DECISION_UPDATE'
+         AND context_metadata->>'approvalId' = $3
+       LIMIT 1`,
+      [conv.id, params.entityId, decided.id],
+    );
+    if (existingUpdate.rows.length > 0) continue;
+
+    await client.query(
+      `INSERT INTO agent_messages (
+         conversation_id, entity_id, owner_scope, role, content,
+         approval_request_ids, context_metadata
+       )
+       VALUES ($1, $2, $3, 'SYSTEM', $4, $5::jsonb, $6::jsonb)`,
+      [
+        conv.id,
+        params.entityId,
+        conv.owner_scope,
+        messageText,
+        JSON.stringify([decided.id]),
+        JSON.stringify({
+          eventKind: "HITL_DECISION_UPDATE",
+          approvalId: decided.id,
+          approvalStatus: decided.status,
+          decisionBy: actorLabel,
+        }),
+      ],
+    );
+    await client.query(
+      `UPDATE agent_conversations
+       SET last_message_at = now(), updated_at = now()
+       WHERE id = $1 AND entity_id = $2`,
+      [conv.id, params.entityId],
+    );
+  }
+}
+
 export async function decideApprovalRequest(
   entityId: string,
   approvalId: string,
@@ -1392,6 +1617,11 @@ export async function decideApprovalRequest(
         rationale: parsed.reason,
         beforeState,
         afterState,
+      });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
       });
       return;
     }
@@ -1544,6 +1774,11 @@ export async function decideApprovalRequest(
         beforeState,
         afterState,
       });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
+      });
       return;
     }
 
@@ -1621,6 +1856,11 @@ export async function decideApprovalRequest(
         beforeState,
         afterState,
       });
+      await syncAgentRunsForDecidedApproval(client, {
+        entityId,
+        approvalId: reqRow.id,
+        actor: parsed.actor,
+      });
       return;
     }
 
@@ -1678,6 +1918,11 @@ export async function decideApprovalRequest(
       rationale: parsed.reason || reqRow.rationale,
       beforeState: reqRow.before_state,
       afterState,
+    });
+    await syncAgentRunsForDecidedApproval(client, {
+      entityId,
+      approvalId: reqRow.id,
+      actor: parsed.actor,
     });
   });
 

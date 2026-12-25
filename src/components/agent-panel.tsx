@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,9 +15,14 @@ import {
   Send,
   ShieldCheck,
 } from "lucide-react";
+import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { CONVERSATION_UPDATED_EVENT } from "@/components/chat";
+import { AgentPipelineVisualizer, SPRING_GENTLE } from "@/components/motion";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateTimeId } from "@/lib/format";
 import type {
+  AgentConversationSummary,
   AgentRun,
   AgentRunTriggerMode,
   AgentStreamEvent,
@@ -60,6 +66,37 @@ const RUN_STATUS_META: Record<
   },
 };
 
+function formatAdapterModeLabel(params: {
+  adapterMode: "LIVE" | "STUB";
+  modelId?: string | null;
+  fallbackUsed?: boolean;
+}): { label: string; variant: StatusBadgeVariant; testId: string } {
+  if (params.adapterMode === "LIVE") {
+    const model = params.modelId?.trim();
+    const label =
+      model === "gemini-2.5-flash"
+        ? "Gemini 2.5 Flash Live"
+        : model === "gemini-2.5-pro"
+          ? "Gemini 2.5 Pro Live"
+          : model
+            ? `Live: ${model}`
+            : "Gemini Live";
+    return { label, variant: "info", testId: "agent-mode-badge" };
+  }
+  if (params.fallbackUsed) {
+    return {
+      label: "Fallback Deterministik",
+      variant: "warning",
+      testId: "agent-fallback-badge",
+    };
+  }
+  return {
+    label: "Stub Deterministik",
+    variant: "neutral",
+    testId: "agent-mode-badge",
+  };
+}
+
 export function AgentPanel({
   entityId,
   entityName,
@@ -69,13 +106,21 @@ export function AgentPanel({
   entityName: string;
   onRunFinished: () => Promise<void> | void;
 }) {
+  const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [command, setCommand] = useState("");
   const [running, setRunning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [latestThread, setLatestThread] = useState<AgentConversationSummary | null>(null);
 
   const [liveMode, setLiveMode] = useState<"LIVE" | "STUB" | null>(null);
+  const [liveModelId, setLiveModelId] = useState<string | null>(null);
+  const [liveFallbackUsed, setLiveFallbackUsed] = useState<boolean>(false);
+  const [liveFallbackReason, setLiveFallbackReason] = useState<string | null>(
+    null,
+  );
   const [liveInstruction, setLiveInstruction] = useState<string>("");
   const [livePlan, setLivePlan] = useState<string[]>([]);
   const [liveSteps, setLiveSteps] = useState<LiveStep[]>([]);
@@ -100,23 +145,58 @@ export function AgentPanel({
     }
   }, [entityId]);
 
+  const fetchLatestThread = useCallback(async () => {
+    if (!entityId) return;
+    try {
+      const res = await fetch(`/api/entities/${entityId}/conversations?limit=1`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        conversations?: AgentConversationSummary[];
+      };
+      setLatestThread(data.conversations?.[0] ?? null);
+    } catch {
+      // Non-blocking thread preview load
+    }
+  }, [entityId]);
+
   useEffect(() => {
     setRuns([]);
     setSelectedRunId(null);
+    setLatestThread(null);
     setLiveSteps([]);
     setLivePlan([]);
     setLiveApprovalIds([]);
     setLiveSummary("");
     setLiveInstruction("");
+    setLiveModelId(null);
+    setLiveFallbackUsed(false);
+    setLiveFallbackReason(null);
     setErrorMsg(null);
     void fetchRuns();
-  }, [fetchRuns]);
+    void fetchLatestThread();
+  }, [fetchRuns, fetchLatestThread]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ entityId?: string }>).detail;
+      if (detail?.entityId === entityId) {
+        void fetchLatestThread();
+        void fetchRuns();
+      }
+    };
+    window.addEventListener(CONVERSATION_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(CONVERSATION_UPDATED_EVENT, handler);
+  }, [entityId, fetchLatestThread, fetchRuns]);
 
   const executeAgent = async (
     triggerMode: AgentRunTriggerMode,
     instruction: string,
   ) => {
     setRunning(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     setLivePlan([]);
     setLiveSteps([]);
@@ -124,6 +204,9 @@ export function AgentPanel({
     setLiveSummary("");
     setLiveInstruction(instruction);
     setLiveMode(null);
+    setLiveModelId(null);
+    setLiveFallbackUsed(false);
+    setLiveFallbackReason(null);
 
     try {
       const res = await fetch(`/api/entities/${entityId}/agent/run`, {
@@ -157,10 +240,35 @@ export function AgentPanel({
 
         if (event.type === "run_started") {
           setLiveMode(event.adapterMode);
+          setLiveModelId(event.modelId ?? null);
           setLiveInstruction(event.instruction);
+        } else if (event.type === "fallback_activated") {
+          setLiveMode("STUB");
+          setLiveFallbackUsed(true);
+          setLiveFallbackReason(event.reason);
         } else if (event.type === "plan") {
           setLivePlan(event.steps);
         } else if (event.type === "tool_call_start") {
+          const toolName = event.toolName;
+          if (
+            toolName.includes("report") ||
+            toolName.includes("statement") ||
+            toolName.includes("tax")
+          ) {
+            arva?.setActivityState("report_processing");
+          } else if (
+            toolName.includes("anomal") ||
+            toolName.includes("reconcile") ||
+            toolName.includes("duplicate")
+          ) {
+            arva?.setActivityState("analyzing");
+          } else if (toolName.includes("extract") || toolName.includes("parse")) {
+            arva?.setActivityState("understanding");
+          } else if (event.toolCategory === "HITL_GATED") {
+            arva?.setActivityState("validating");
+          } else {
+            arva?.setActivityState("processing");
+          }
           setLiveSteps((prev) => [
             ...prev,
             {
@@ -195,7 +303,15 @@ export function AgentPanel({
           setLiveSummary(event.run.summary);
           setLiveApprovalIds(event.run.pendingApprovalIds);
           setSelectedRunId(event.run.id);
+          if (event.run.pendingApprovalIds.length > 0) {
+            arva?.setActivityState(null);
+          } else if (event.run.status === "FAILED") {
+            arva?.triggerReaction("alert", { durationMs: 4000 });
+          } else {
+            arva?.triggerReaction("success", { durationMs: 4000 });
+          }
         } else if (event.type === "run_error") {
+          arva?.triggerReaction("alert", { durationMs: 4000 });
           setErrorMsg(event.error);
         }
       };
@@ -230,10 +346,12 @@ export function AgentPanel({
       }
       await onRunFinished();
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(
         err instanceof Error ? err.message : "Gagal menjalankan Agen Pembukuan",
       );
     } finally {
+      arva?.setActivityState(null);
       setRunning(false);
     }
   };
@@ -276,6 +394,23 @@ export function AgentPanel({
   const displayAdapter = running
     ? liveMode
     : (activeRun?.adapterMode ?? null);
+  const displayModelId = running ? liveModelId : (activeRun?.modelId ?? null);
+  const displayFallbackUsed = running
+    ? liveFallbackUsed
+    : Boolean(activeRun?.fallbackUsed);
+  const displayFallbackReason = running
+    ? liveFallbackReason
+    : (activeRun?.fallbackReason ?? null);
+  const displayHitlOutcome = !running
+    ? (activeRun?.hitlOutcomeSummary ?? null)
+    : null;
+  const displayAdapterMeta = displayAdapter
+    ? formatAdapterModeLabel({
+        adapterMode: displayAdapter,
+        modelId: displayModelId,
+        fallbackUsed: displayFallbackUsed,
+      })
+    : null;
   const displayInstruction = running
     ? liveInstruction
     : (activeRun?.instruction ?? "");
@@ -304,7 +439,7 @@ export function AgentPanel({
                 Agen Pembukuan
               </h2>
               <StatusBadge variant="info">
-                10 Tool Otonom • 4 Gerbang HITL
+                13 Tool Otonom • 4 Gerbang HITL
               </StatusBadge>
             </div>
             <p className="text-[13px] leading-[18px] text-[#444746]">
@@ -316,6 +451,32 @@ export function AgentPanel({
               persetujuan Anda di Gerbang Persetujuan sebelum memposting.
             </p>
           </div>
+        </div>
+
+        {/* Compact Synced Percakapan Agen Link */}
+        <div
+          data-testid="agent-panel-chat-sync"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] px-3.5 py-2.5"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[#5F6368]">
+              Percakapan Agen Tersinkronisasi
+            </p>
+            <p className="truncate text-[12px] font-medium text-[#1F1F1F]">
+              {latestThread
+                ? `${latestThread.title} (${latestThread.messageCount} pesan)`
+                : "Belum ada utas Percakapan Agen untuk Entitas ini."}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="open-chat-from-agent-panel"
+            onClick={() => arva?.openChat()}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-[#8AB4F8] bg-[#FFFFFF] px-3.5 py-1.5 text-[12px] font-semibold text-[#0B57D0] transition-colors hover:bg-[#E8F0FE]"
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Buka Chat</span>
+          </button>
         </div>
 
         {/* One-Click Workflow Button */}
@@ -425,14 +586,24 @@ export function AgentPanel({
                       {RUN_STATUS_META[displayStatus].label}
                     </StatusBadge>
                   )}
-                  {displayAdapter && (
-                    <StatusBadge variant="neutral">
-                      {displayAdapter === "LIVE"
-                        ? "Gemini 2.5 Flash Live"
-                        : "Stub Deterministik"}
+                  {displayAdapterMeta && (
+                    <StatusBadge
+                      testId={displayAdapterMeta.testId}
+                      variant={displayAdapterMeta.variant}
+                    >
+                      {displayAdapterMeta.label}
                     </StatusBadge>
                   )}
                 </div>
+                {displayFallbackUsed && displayFallbackReason && (
+                  <p
+                    data-testid="agent-fallback-notice"
+                    className="rounded-lg border border-[#F9AB00]/50 bg-[#FEF7E0] px-2.5 py-1.5 text-[12px] leading-4 text-[#8A4F00]"
+                  >
+                    Mode inferensi live beralih ke alur deterministik yang aman:{" "}
+                    {displayFallbackReason}
+                  </p>
+                )}
                 {displayInstruction && (
                   <p className="text-[12px] leading-4 text-[#444746]">
                     {displayInstruction}
@@ -466,6 +637,14 @@ export function AgentPanel({
               )}
             </div>
 
+            <AgentPipelineVisualizer
+              status={displayStatus}
+              completedStepCount={displaySteps.length}
+              pendingApprovalCount={displayApprovalIds.length}
+              hasHitlStep={displaySteps.some((s) => s.toolCategory === "HITL_GATED")}
+              isRunning={running}
+            />
+
             {displayPlan.length > 0 && (
               <div className="rounded-xl border border-[#DADCE0] bg-[#FFFFFF] p-3.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5F6368]">
@@ -484,9 +663,14 @@ export function AgentPanel({
                 {displaySteps.map((step) => {
                   const isHitl = step.toolCategory === "HITL_GATED";
                   return (
-                    <li
+                    <motion.li
                       key={`${step.stepIndex}-${step.toolName}`}
                       data-testid="agent-trace-step"
+                      initial={
+                        prefersReducedMotion ? false : { opacity: 0.01, x: -8 }
+                      }
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ ...SPRING_GENTLE, delay: Math.min(step.stepIndex * 0.03, 0.18) }}
                       className={`rounded-xl border bg-[#FFFFFF] px-3.5 py-3 ${
                         isHitl
                           ? "border-[#F9AB00]/70"
@@ -541,7 +725,7 @@ export function AgentPanel({
                       <p className="mt-1.5 pl-6 text-[13px] leading-[18px] text-[#1F1F1F]">
                         {step.outcomeSummary}
                       </p>
-                    </li>
+                    </motion.li>
                   );
                 })}
               </ol>
@@ -549,9 +733,16 @@ export function AgentPanel({
 
             {/* Prominent Amber HITL Pause Card */}
             {displayApprovalIds.length > 0 && (
-              <div
+              <motion.div
                 data-testid="agent-approval-pause"
-                className="flex flex-col gap-3 rounded-xl border border-[#F9AB00]/50 border-l-4 border-l-[#F9AB00] bg-[#FEF7E0] p-4"
+                initial={
+                  prefersReducedMotion ? false : { opacity: 0.01, y: 10, scale: 0.98 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={SPRING_GENTLE}
+                className={`flex flex-col gap-3 rounded-xl border border-[#F9AB00]/60 border-l-4 border-l-[#F9AB00] bg-[#FEF7E0] p-4 ${
+                  prefersReducedMotion ? "" : "artha-amber-pulse"
+                }`}
               >
                 <div className="flex items-start gap-2.5 text-[#8A4F00]">
                   <ShieldCheck
@@ -580,6 +771,19 @@ export function AgentPanel({
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
                 </div>
+              </motion.div>
+            )}
+
+            {displayHitlOutcome && (
+              <div
+                data-testid="agent-hitl-outcome"
+                className="flex items-start gap-2 rounded-xl border border-[#137333]/30 bg-[#E6F4EA] px-3.5 py-2.5 text-[13px] leading-[18px] text-[#137333]"
+              >
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{displayHitlOutcome}</span>
               </div>
             )}
 

@@ -1,39 +1,60 @@
 import { NextResponse } from "next/server";
-import { ZodError } from "zod";
+import { handleApiError } from "@/lib/api-error";
+import {
+  attachSandboxCookie,
+  resolveSessionFromRequest,
+} from "@/lib/auth/session";
 import { createEntity, listEntities } from "@/services/entities";
 
-export async function GET() {
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
   try {
-    const entities = await listEntities();
-    return NextResponse.json({ entities });
+    const session = await resolveSessionFromRequest(request, {
+      createSandboxIfMissing: true,
+    });
+    if (!session) {
+      return NextResponse.json(
+        { error: "Gagal menyiapkan sesi" },
+        { status: 401 },
+      );
+    }
+
+    const entities = await listEntities(session.ownerScope);
+    const response = NextResponse.json({ entities });
+    if (session.newSandboxSessionId) {
+      await attachSandboxCookie(response, session.newSandboxSessionId, request);
+    }
+    return response;
   } catch (error) {
-    console.error("GET /api/entities error:", error);
-    return NextResponse.json(
-      { error: "Gagal memuat daftar Entitas" },
-      { status: 500 },
-    );
+    return handleApiError(error, "Gagal memuat daftar Entitas");
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const context = await createEntity(body);
-    return NextResponse.json(context, { status: 201 });
-  } catch (error) {
-    if (error instanceof ZodError) {
+    const session = await resolveSessionFromRequest(request, {
+      createSandboxIfMissing: true,
+    });
+    if (!session) {
       return NextResponse.json(
-        {
-          error: "Data Entitas tidak valid",
-          details: error.flatten().fieldErrors,
-        },
-        { status: 400 },
+        { error: "Gagal menyiapkan sesi" },
+        { status: 401 },
       );
     }
-    console.error("POST /api/entities error:", error);
-    return NextResponse.json(
-      { error: "Gagal membuat Entitas baru" },
-      { status: 500 },
-    );
+
+    const body = await request.json();
+    const context = await createEntity(body, {
+      ownerScope: session.ownerScope,
+      actorLabel: session.actorLabel,
+    });
+
+    const response = NextResponse.json(context, { status: 201 });
+    if (session.newSandboxSessionId) {
+      await attachSandboxCookie(response, session.newSandboxSessionId, request);
+    }
+    return response;
+  } catch (error) {
+    return handleApiError(error, "Gagal membuat Entitas baru");
   }
 }

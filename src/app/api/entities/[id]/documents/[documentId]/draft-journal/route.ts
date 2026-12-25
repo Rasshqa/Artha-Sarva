@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
 import { draftJournalFromDocument } from "@/services/documents";
 
 export const dynamic = "force-dynamic";
@@ -10,13 +11,13 @@ export async function POST(
 ) {
   try {
     const { id, documentId } = await context.params;
+    const session = await requireEntityAccess(request, id);
     const body = (await request.json().catch(() => ({}))) as {
       submitForApproval?: boolean;
-      actor?: string;
     };
     const result = await draftJournalFromDocument(id, documentId, {
       submitForApproval: Boolean(body.submitForApproval),
-      actor: body.actor,
+      actor: session.actorLabel,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

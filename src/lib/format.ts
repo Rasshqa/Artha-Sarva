@@ -20,6 +20,18 @@ const dateTimeFormatter = new Intl.DateTimeFormat("id-ID", {
   second: "2-digit",
 });
 
+export function toIsoDate(value: Date | string): string {
+  if (value instanceof Date) {
+    // node-postgres parses SQL DATE columns as local-midnight Date instances;
+    // reading local calendar parts prevents UTC-offset day shifting (e.g. WIB).
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, "0");
+    const day = String(value.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }
+  return String(value).slice(0, 10);
+}
+
 export function formatIdr(amount: number): string {
   return idrFormatter.format(Math.round(amount));
 }

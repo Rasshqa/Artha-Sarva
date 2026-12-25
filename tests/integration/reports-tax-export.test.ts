@@ -5,6 +5,10 @@ import { GET as getCsvExportRoute } from "@/app/api/entities/[id]/exports/csv/ro
 import { GET as getTaxRegulationsRoute } from "@/app/api/tax-regulations/route";
 import { runMigrations } from "@/db/migrate";
 import { closePool, query } from "@/db/pool";
+import {
+  SANDBOX_COOKIE_NAME,
+  signSandboxSessionId,
+} from "@/lib/auth/sandbox-cookie";
 import { DEMO_ENTITY_IDS } from "@/db/seed";
 import { handleApiError } from "@/lib/api-error";
 import {
@@ -398,10 +402,18 @@ describe("Laporan Keuangan SAK EMKM, Ringkasan Pajak, Regulasi & Ekspor PDF/CSV 
     expect(taxCsv).toContain("PPN Keluaran 2120 (IDR),4400000");
     expect(taxCsv).toContain("PPN Masukan 1140 (IDR),2200000");
 
-    // 3. HTTP Route Handler checks
+    // 3. HTTP Route Handler checks (scoped to sandbox session owning DEMO_ENTITY_IDS)
+    const legacySid = "00000000-0000-4000-8000-000000000099";
+    await query(
+      "UPDATE entities SET owner_scope = $1 WHERE id IN ($2, $3)",
+      [`demo:${legacySid}`, DEMO_ENTITY_IDS.NON_PKP, DEMO_ENTITY_IDS.PKP],
+    );
+    const cookieHeader = `${SANDBOX_COOKIE_NAME}=${await signSandboxSessionId(legacySid)}`;
+
     const pdfRes = await getPdfExportRoute(
       new Request(
         `http://localhost/api/entities/${DEMO_ENTITY_IDS.PKP}/exports/pdf?type=financial-statements`,
+        { headers: { cookie: cookieHeader } },
       ),
       { params: Promise.resolve({ id: DEMO_ENTITY_IDS.PKP }) },
     );
@@ -414,6 +426,7 @@ describe("Laporan Keuangan SAK EMKM, Ringkasan Pajak, Regulasi & Ekspor PDF/CSV 
     const csvRes = await getCsvExportRoute(
       new Request(
         `http://localhost/api/entities/${DEMO_ENTITY_IDS.PKP}/exports/csv?type=neraca`,
+        { headers: { cookie: cookieHeader } },
       ),
       { params: Promise.resolve({ id: DEMO_ENTITY_IDS.PKP }) },
     );

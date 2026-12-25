@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { ensureMigrated } from "@/db/migrate";
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
 import { getGeminiAdapter } from "@/lib/ai/gemini-adapter";
 import { buildSyntheticSampleKit } from "@/lib/sample-kit";
 import { readSourceDocumentFile, storeSourceDocumentFile } from "@/lib/storage";
+import { assertValidUploadSignature } from "@/lib/upload-validation";
 import { writeAuditLog } from "@/services/audit";
 import { getEntityContext } from "@/services/entities";
 import {
@@ -243,7 +245,7 @@ export async function getSourceDocument(
   entityId: string,
   documentId: string,
 ): Promise<SourceDocument | null> {
-  await ensureDemoSeeded();
+  await ensureMigrated();
   const res = await query<SourceDocumentRow>(
     `SELECT * FROM source_documents
      WHERE entity_id = $1 AND id = $2`,
@@ -275,6 +277,11 @@ export async function uploadAndExtractSourceDocument(
   if (input.buffer.length === 0) {
     throw new LedgerError("File Dokumen Sumber tidak boleh kosong", 400);
   }
+  assertValidUploadSignature({
+    fileName: input.fileName,
+    mimeType: input.mimeType,
+    buffer: input.buffer,
+  });
 
   const documentId = randomUUID();
   const documentType = inferDocumentType(
@@ -582,7 +589,10 @@ export async function draftJournalFromDocument(
   return { journal, approval };
 }
 
-export async function loadSyntheticSampleKit(entityId: string): Promise<{
+export async function loadSyntheticSampleKit(
+  entityId: string,
+  options?: { actorLabel?: string },
+): Promise<{
   documents: SourceDocument[];
   bankStatementDocument: SourceDocument;
   importedMutationCount: number;
@@ -597,6 +607,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
   const ctx = await getEntityContext(entityId);
   if (!ctx) throw new LedgerError("Entitas tidak ditemukan", 404);
 
+  const actorLabel = options?.actorLabel?.trim() || "Synthetic Sample Kit";
   const kit = buildSyntheticSampleKit(ctx.entity.taxStatus);
   const documents: SourceDocument[] = [];
 
@@ -606,7 +617,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
       mimeType: spec.mimeType,
       buffer: spec.buffer,
       documentType: spec.documentType,
-      createdBy: "Synthetic Sample Kit",
+      createdBy: actorLabel,
       isSyntheticSample: true,
       extractedHint: spec.extractedHint,
     });
@@ -623,7 +634,7 @@ export async function loadSyntheticSampleKit(entityId: string): Promise<{
     fileName: kit.bankStatementCsv.fileName,
     mimeType: kit.bankStatementCsv.mimeType,
     buffer: kit.bankStatementCsv.buffer,
-    createdBy: "Synthetic Sample Kit",
+    createdBy: actorLabel,
     isSyntheticSample: true,
   });
 

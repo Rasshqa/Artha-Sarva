@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type {
   AccountCategory,
@@ -6,7 +7,12 @@ import type {
   TaxpayerType,
 } from "@/types/domain";
 import { ensureMigrated } from "./migrate";
-import { withTransaction } from "./pool";
+import { query, withTransaction } from "./pool";
+
+export const DEFAULT_DEMO_OWNER_SCOPE = "demo:legacy";
+export const SANDBOX_TTL_HOURS = 24;
+const CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+let lastCleanupAtMs = 0;
 
 export interface AccountTemplate {
   code: string;
@@ -327,45 +333,114 @@ async function seedDemoLedgerEntries(
   }
 }
 
-async function insertDemoEntities(client: PoolClient): Promise<void> {
+async function insertDemoEntities(
+  client: PoolClient,
+  ownerScope: string,
+): Promise<void> {
+  const useFixedIds = ownerScope === DEFAULT_DEMO_OWNER_SCOPE;
   for (const seed of DEMO_ENTITIES) {
+    const entityId = useFixedIds ? seed.id : randomUUID();
     await client.query(
-      `INSERT INTO entities (id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+      `INSERT INTO entities (id, name, tax_status, taxpayer_type, business_type, npwp, is_demo_seed, owner_scope, last_active_at)
+       VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7, now())
        ON CONFLICT (id) DO NOTHING`,
       [
-        seed.id,
+        entityId,
         seed.name,
         seed.taxStatus,
         seed.taxpayerType,
         seed.businessType,
         seed.npwp,
+        ownerScope,
       ],
     );
-    await seedEntityDefaults(client, seed.id, seed.taxStatus);
-    await seedDemoLedgerEntries(client, seed.id, seed.taxStatus);
+    await seedEntityDefaults(client, entityId, seed.taxStatus);
+    await seedDemoLedgerEntries(client, entityId, seed.taxStatus);
   }
 }
 
-export async function ensureDemoSeeded(): Promise<void> {
+export async function purgeExpiredSandboxes(
+  ttlHours = SANDBOX_TTL_HOURS,
+): Promise<number> {
   await ensureMigrated();
+  const safeHours = Math.max(1, Math.floor(ttlHours));
+  return withTransaction(async (client) => {
+    await client.query("SET LOCAL app.allow_demo_reset = 'true'");
+    const res = await client.query<{ id: string }>(
+      `DELETE FROM entities
+       WHERE owner_scope LIKE 'demo:%'
+         AND last_active_at < now() - make_interval(hours => $1)
+       RETURNING id`,
+      [safeHours],
+    );
+    return res.rowCount ?? res.rows.length;
+  });
+}
+
+export async function maybePurgeExpiredSandboxes(): Promise<void> {
+  const now = Date.now();
+  if (now - lastCleanupAtMs < CLEANUP_INTERVAL_MS) return;
+  lastCleanupAtMs = now;
+  try {
+    await purgeExpiredSandboxes(SANDBOX_TTL_HOURS);
+  } catch (err) {
+    console.error("Opportunistic sandbox cleanup failed:", err);
+  }
+}
+
+export async function touchOwnerScopeActivity(
+  ownerScope: string,
+): Promise<void> {
+  if (!ownerScope.startsWith("demo:")) return;
+  await query(
+    `UPDATE entities
+     SET last_active_at = now()
+     WHERE owner_scope = $1
+       AND last_active_at < now() - interval '5 minutes'`,
+    [ownerScope],
+  );
+}
+
+export async function ensureSandboxSeeded(ownerScope: string): Promise<void> {
+  await ensureMigrated();
+  await maybePurgeExpiredSandboxes();
   await withTransaction(async (client) => {
-    await client.query("SELECT pg_advisory_xact_lock(724902)");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      ownerScope,
+    ]);
     const countRes = await client.query<{ count: string }>(
-      "SELECT COUNT(*)::text AS count FROM entities",
+      "SELECT COUNT(*)::text AS count FROM entities WHERE owner_scope = $1",
+      [ownerScope],
     );
     if (Number(countRes.rows[0]?.count ?? "0") === 0) {
-      await insertDemoEntities(client);
+      await insertDemoEntities(client, ownerScope);
     }
   });
 }
 
-export async function resetDemoData(): Promise<void> {
+export async function resetSandboxData(ownerScope: string): Promise<void> {
+  if (!ownerScope.startsWith("demo:")) {
+    throw new Error("Reset data demo hanya diizinkan pada Sesi Sandbox");
+  }
   await ensureMigrated();
   await withTransaction(async (client) => {
-    await client.query("SELECT pg_advisory_xact_lock(724902)");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+      ownerScope,
+    ]);
     await client.query("SET LOCAL app.allow_demo_reset = 'true'");
-    await client.query("DELETE FROM entities");
-    await insertDemoEntities(client);
+    await client.query("DELETE FROM entities WHERE owner_scope = $1", [
+      ownerScope,
+    ]);
+    await insertDemoEntities(client, ownerScope);
   });
+}
+
+export async function ensureDemoSeeded(): Promise<void> {
+  await ensureSandboxSeeded(DEFAULT_DEMO_OWNER_SCOPE);
+}
+
+export async function resetDemoData(
+  ownerScope = DEFAULT_DEMO_OWNER_SCOPE,
+): Promise<void> {
+  await resetSandboxData(ownerScope);
 }

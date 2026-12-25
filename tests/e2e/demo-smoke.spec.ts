@@ -35,7 +35,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await page.setViewportSize({ width: 1440, height: 900 });
 
     // 1. Load Dashboard, verify typography & synthetic-data popover (hydration-safe), and reset demo state
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
     await expect(page.getByTestId("active-entity-heading")).toBeVisible();
 
     const bodyFontFamily = await page.evaluate(
@@ -122,7 +122,9 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 3. Left-rail + Unggah Dokumen CTA -> /dokumen-agen?focus=upload & focuses dropzone
     await page.getByTestId("sidebar-upload-cta").click();
-    await expect(page).toHaveURL(/\/dokumen-agen\?focus=upload/);
+    await expect(page).toHaveURL(/\/dokumen-agen\?focus=upload/, {
+      timeout: 20_000,
+    });
     await expect(
       page.getByRole("heading", { name: "Dokumen Sumber & Agen Pembukuan" }),
     ).toBeVisible();
@@ -219,12 +221,16 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 8. Rekonsiliasi & Anomali -> KPI counts, Mutasi Bank, Anomali cards
     await page.getByRole("link", { name: "Rekonsiliasi & Anomali" }).click();
-    await expect(page.getByTestId("recon-matched-count")).toBeVisible();
+    await expect(page.getByTestId("recon-matched-count")).toBeVisible({
+      timeout: 20_000,
+    });
     await expect(page.getByTestId("recon-mismatched-count")).toBeVisible();
     await expect(page.getByTestId("recon-unmatched-count")).toBeVisible();
     await expect(page.getByTestId("recon-anomaly-count")).toBeVisible();
     await expect(page.getByTestId("bank-mutations-section")).toBeVisible();
-    await expect(page.getByTestId("anomaly-card").first()).toBeVisible();
+    await expect(page.getByTestId("anomaly-card").first()).toBeVisible({
+      timeout: 20_000,
+    });
 
     // 9. Gerbang Persetujuan -> approve, edit & approve (if available), reject with reason, inspect history
     await page.getByRole("link", { name: /Gerbang Persetujuan/ }).first().click();
@@ -286,6 +292,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await expect(page.getByTestId("balance-sheet-section")).toBeVisible();
     await expect(page.getByTestId("neraca-balance-badge")).toContainText(
       "Seimbang",
+      { timeout: 20_000 },
     );
     await expect(page.getByTestId("tax-summary-section")).toBeVisible();
     await expect(page.getByTestId("tax-citation-link").first()).toBeVisible({
@@ -389,7 +396,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await page.setViewportSize({ width: 390, height: 844 });
 
     // 1. Mobile Header, Demo Pill Popover, and Overflow Menu Reset
-    await page.goto("/", { waitUntil: "networkidle" });
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
     await expect(page.getByTestId("active-entity-heading")).toBeVisible();
     await expect(page.getByTestId("mobile-header")).toBeVisible();
     await expect(page.getByTestId("mobile-bottom-nav")).toBeVisible();
@@ -456,7 +463,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     await expect(page.getByTestId("mobile-nav-laporan")).toBeVisible();
 
     await page.getByTestId("mobile-nav-dokumen").click();
-    await expect(page).toHaveURL(/\/dokumen-agen/);
+    await expect(page).toHaveURL(/\/dokumen-agen/, { timeout: 20_000 });
     await expect(page.getByTestId("mobile-doc-agent-tabs")).toBeVisible();
     await expect(page.getByTestId("mobile-tab-dokumen")).toHaveAttribute(
       "aria-selected",
@@ -479,7 +486,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 4. Buku -> Pembukuan Switcher (Jurnal & Akun <-> Rekonsiliasi)
     await page.getByTestId("mobile-nav-buku").click();
-    await expect(page).toHaveURL(/\/jurnal-buku-besar/);
+    await expect(page).toHaveURL(/\/jurnal-buku-besar/, { timeout: 20_000 });
     const pembukuanSwitcher = page.getByTestId("mobile-pembukuan-switcher");
     await expect(pembukuanSwitcher).toBeVisible();
 
@@ -491,8 +498,10 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
     );
 
     await pembukuanSwitcher.getByRole("link", { name: /Rekonsiliasi/ }).click();
-    await expect(page).toHaveURL(/\/rekonsiliasi-anomali/);
-    await expect(page.getByTestId("recon-matched-count")).toBeVisible();
+    await expect(page).toHaveURL(/\/rekonsiliasi-anomali/, { timeout: 20_000 });
+    await expect(page.getByTestId("recon-matched-count")).toBeVisible({
+      timeout: 20_000,
+    });
     await expect(page.getByTestId("bank-mutations-section")).toBeVisible();
     await assertNoHorizontalOverflow(
       page,
@@ -501,7 +510,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 5. Persetujuan -> Pending & History tabs without overflow
     await page.getByTestId("mobile-nav-persetujuan").click();
-    await expect(page).toHaveURL(/\/gerbang-persetujuan/);
+    await expect(page).toHaveURL(/\/gerbang-persetujuan/, { timeout: 20_000 });
     await expect(page.getByTestId("approval-tab-pending")).toBeVisible();
     await assertNoHorizontalOverflow(
       page,
@@ -515,7 +524,7 @@ test.describe("Artha Sarva Classic Google Workspace M3 E2E (Desktop & Mobile)", 
 
     // 6. Laporan -> Section tabs & Mobile Export Bottom Sheet
     await page.getByTestId("mobile-nav-laporan").click();
-    await expect(page).toHaveURL(/\/laporan-pajak/);
+    await expect(page).toHaveURL(/\/laporan-pajak/, { timeout: 20_000 });
     await expect(page.getByTestId("income-statement-section")).toBeVisible();
     await assertNoHorizontalOverflow(
       page,

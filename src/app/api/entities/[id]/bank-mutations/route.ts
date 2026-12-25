@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { assertValidUploadSignature } from "@/lib/upload-validation";
 import { listBankMutations, parseBankStatement } from "@/services/reconciliation";
 
 export const dynamic = "force-dynamic";
@@ -7,11 +10,12 @@ export const dynamic = "force-dynamic";
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await context.params;
+    await requireEntityAccess(request, id);
     const mutations = await listBankMutations(id);
     return NextResponse.json({ mutations });
   } catch (error) {
@@ -25,6 +29,9 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
+    const session = await requireEntityAccess(request, id);
+    const rateLimited = enforceRateLimit(request, "upload", session.ownerScope);
+    if (rateLimited) return rateLimited;
     const contentType = request.headers.get("content-type") ?? "";
 
     let fileName = "";
@@ -69,10 +76,13 @@ export async function POST(
       }
     }
 
+    assertValidUploadSignature({ fileName, mimeType, buffer });
+
     const result = await parseBankStatement(id, {
       fileName,
       mimeType,
       buffer,
+      createdBy: session.actorLabel,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

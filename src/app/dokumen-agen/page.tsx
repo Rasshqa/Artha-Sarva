@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -10,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   CloudUpload,
+  Eye,
   FileCheck2,
   FileSpreadsheet,
   FileText,
@@ -19,7 +21,11 @@ import {
   X,
 } from "lucide-react";
 import { AgentPanel } from "@/components/agent-panel";
+import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { DocumentPreviewModal } from "@/components/documents/document-preview-modal";
 import { useEntityWorkspace } from "@/components/entity-context";
+import { ShimmerSkeleton, SPRING_GENTLE } from "@/components/motion";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
 import type { SourceDocument, SourceDocumentType } from "@/types/domain";
@@ -65,6 +71,8 @@ function ConfidenceBadge({ label, score }: { label: string; score: number }) {
 
 export default function DokumenAgenPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
+  const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [documents, setDocuments] = useState<SourceDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -76,6 +84,7 @@ export default function DokumenAgenPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
+  const [previewDoc, setPreviewDoc] = useState<SourceDocument | null>(null);
   const [mobileTab, setMobileTab] = useState<"dokumen" | "agen">("dokumen");
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -170,6 +179,7 @@ export default function DokumenAgenPage() {
       return;
     }
     setUploading(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const formData = new FormData();
@@ -195,15 +205,19 @@ export default function DokumenAgenPage() {
           : `Dokumen Sumber "${file.name}" berhasil diunggah dan diekstrak.`,
       );
       await fetchDocuments();
+      arva?.triggerReaction("understanding", { durationMs: 3200 });
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal mengunggah file");
     } finally {
+      arva?.setActivityState(null);
       setUploading(false);
     }
   };
 
   const handleLoadSampleKit = async () => {
     setLoadingSample(true);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const res = await fetch(`/api/entities/${activeEntityId}/sample-kit`, { method: "POST" });
@@ -213,15 +227,19 @@ export default function DokumenAgenPage() {
         `Sample Kit dimuat: ${data.documents?.length ?? 0} Dokumen Sumber, ${data.importedMutationCount ?? 0} Mutasi Bank BCA, dan ${data.anomalies?.length ?? 0} Anomali terdeteksi.`,
       );
       await Promise.all([fetchDocuments(), refreshContext()]);
+      arva?.setActivityState(null);
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal memuat Sample Kit");
     } finally {
+      arva?.setActivityState(null);
       setLoadingSample(false);
     }
   };
 
   const handleDraftJournal = async (docId: string, submitForApproval: boolean) => {
     setBusyDocId(docId);
+    arva?.setActivityState("processing");
     setErrorMsg(null);
     try {
       const res = await fetch(
@@ -240,9 +258,14 @@ export default function DokumenAgenPage() {
           : `Draf Jurnal ${data.journal?.entryNumber ?? ""} berhasil dibuat di Jurnal & Buku Besar.`,
       );
       await refreshContext();
+      arva?.triggerReaction(submitForApproval ? "validating" : "understanding", {
+        durationMs: 3200,
+      });
     } catch (err) {
+      arva?.triggerReaction("alert", { durationMs: 4000 });
       setErrorMsg(err instanceof Error ? err.message : "Gagal membuat Draf Jurnal");
     } finally {
+      arva?.setActivityState(null);
       setBusyDocId(null);
     }
   };
@@ -486,8 +509,13 @@ export default function DokumenAgenPage() {
             </div>
 
             {!hasLoaded && loading ? (
-              <div className="rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#5F6368]">
-                Memuat daftar Dokumen Sumber...
+              <div className="flex flex-col gap-3" role="status" aria-label="Memuat daftar Dokumen Sumber...">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="flex flex-col gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+                    <ShimmerSkeleton className="h-4 w-56 max-w-full" />
+                    <ShimmerSkeleton className="h-3.5 w-80 max-w-full" />
+                  </div>
+                ))}
               </div>
             ) : documents.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#BDC1C6] bg-[#F8F9FA] p-6 text-center text-[13px] leading-[18px] text-[#444746]">
@@ -585,8 +613,16 @@ export default function DokumenAgenPage() {
                         </div>
                       </div>
 
-                      {isExpanded && !isBank && ex && (
-                        <div className="mt-1 flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4">
+                      <AnimatePresence initial={false}>
+                        {isExpanded && !isBank && ex && (
+                          <motion.div
+                            key="ocr-detail"
+                            initial={prefersReducedMotion ? false : { opacity: 0.01, y: -6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                            transition={SPRING_GENTLE}
+                            className="mt-1 flex flex-col gap-4 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] p-4"
+                          >
                           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="rounded-lg border border-[#DADCE0] bg-[#FFFFFF] p-3">
                               <div className="text-[11px] font-medium text-[#5F6368]">Pemasok / Vendor</div>
@@ -672,6 +708,15 @@ export default function DokumenAgenPage() {
                           <div className="flex flex-col gap-2 border-t border-[#DADCE0] pt-3 sm:flex-row sm:flex-wrap sm:items-center">
                             <button
                               type="button"
+                              data-testid="preview-document-button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 py-2 text-[13px] font-medium text-[#0B57D0] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] sm:min-h-[40px]"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Pratinjau Dokumen</span>
+                            </button>
+                            <button
+                              type="button"
                               disabled={busyDocId === doc.id}
                               onClick={() => handleDraftJournal(doc.id, false)}
                               className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#747775] bg-[#FFFFFF] px-4 py-2 text-[13px] font-medium text-[#1F1F1F] transition-colors duration-150 ease-out hover:bg-[#F1F3F4] disabled:opacity-60 sm:min-h-[40px]"
@@ -688,8 +733,9 @@ export default function DokumenAgenPage() {
                               <span>Ajukan ke Gerbang Persetujuan</span>
                             </button>
                           </div>
-                        </div>
-                      )}
+                        </motion.div>
+                        )}
+                      </AnimatePresence>
 
                       {isExpanded && isBank && (
                         <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DADCE0] bg-[#F8F9FA] px-4 py-3 text-[12px] text-[#444746]">
@@ -697,10 +743,21 @@ export default function DokumenAgenPage() {
                             File Mutasi Bank telah diproses ke daftar{" "}
                             <strong className="font-semibold text-[#1F1F1F]">Mutasi Bank</strong> ({doc.storageBackend}).
                           </span>
-                          <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 font-semibold text-[#0B57D0] hover:underline">
-                            <span>Buka Rekonsiliasi Bank</span>
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              data-testid="preview-document-button"
+                              onClick={() => setPreviewDoc(doc)}
+                              className="inline-flex min-h-[48px] items-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-3.5 py-1.5 text-[12px] font-medium text-[#0B57D0] transition-colors hover:bg-[#F1F3F4] sm:min-h-[36px]"
+                            >
+                              <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Pratinjau File</span>
+                            </button>
+                            <Link href="/rekonsiliasi-anomali" className="inline-flex items-center gap-1 font-semibold text-[#0B57D0] hover:underline">
+                              <span>Buka Rekonsiliasi Bank</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </Link>
+                          </div>
                         </div>
                       )}
                     </article>
@@ -721,6 +778,14 @@ export default function DokumenAgenPage() {
           />
         </div>
       </div>
+
+      <DocumentPreviewModal
+        open={Boolean(previewDoc)}
+        entityId={activeEntityId}
+        documentId={previewDoc?.id ?? null}
+        initialDocument={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }

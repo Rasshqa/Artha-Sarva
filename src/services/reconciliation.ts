@@ -1,6 +1,7 @@
 import { query, withTransaction } from "@/db/pool";
 import { ensureDemoSeeded } from "@/db/seed";
 import { parseBankStatementBuffer } from "@/lib/bank-parser";
+import { toIsoDate } from "@/lib/format";
 import { readSourceDocumentFile } from "@/lib/storage";
 import { writeAuditLog } from "@/services/audit";
 import {
@@ -42,12 +43,6 @@ interface CashJournalCandidateRow {
   status: string;
   debit: string | number;
   credit: string | number;
-}
-
-function toIsoDate(value: Date | string): string {
-  return value instanceof Date
-    ? value.toISOString().slice(0, 10)
-    : String(value).slice(0, 10);
 }
 
 function toIsoTimestamp(value: Date | string): string {

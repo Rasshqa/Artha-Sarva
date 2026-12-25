@@ -7,7 +7,7 @@ Dokumen ini adalah spesifikasi desain tunggal untuk antarmuka web **Artha Sarva*
 ## 1. Ringkasan & Tujuan Desain
 
 ### Produk
-**Artha Sarva** adalah aplikasi pembukuan UMKM Indonesia berbasis Agen AI (**Agen Pembukuan**) yang patuh SAK EMKM dengan mekanisme **Gerbang Persetujuan** (*Human-in-the-Loop*, sesuai ADR-0001). Aplikasi berjalan dalam mode demo instan tanpa login (sesuai ADR-0002) menggunakan data sintetis untuk dua entitas contoh:
+**Artha Sarva** adalah aplikasi pembukuan UMKM Indonesia berbasis Agen AI (**Agen Pembukuan**) yang patuh SAK EMKM dengan mekanisme **Gerbang Persetujuan** (*Human-in-the-Loop*, sesuai ADR-0001). Aplikasi berjalan dalam arsitektur **Dual-Mode** (sesuai ADR-0003): **Sesi Sandbox** instan terisolasi per pengunjung tanpa login (TTL 24 jam) serta akun produksi nyata (`/daftar` & `/masuk`) dengan atribusi aktor asli di **Gerbang Persetujuan** dan **Jejak Audit**. Sesi Sandbox menggunakan data sintetis untuk dua entitas contoh:
 
 - **Warung Kopi Nusantara (Demo)**: Non-PKP, Wajib Pajak Orang Pribadi, skema PPh Final UMKM 0,5% (`PP 55/2022`).
 - **CV Dagang Sejahtera Mandiri (Demo)**: PKP, Wajib Pajak Badan, skema PPN 11% Masukan/Keluaran (`PMK PPN`).
@@ -22,9 +22,9 @@ Pemilik dan admin keuangan UMKM di Indonesia yang terbiasa bekerja dengan **Micr
 4. **Kontrol manusia selalu jelas**: Setiap tindakan berisiko tinggi (posting jurnal, jurnal koreksi, tutup buku, finalisasi pajak) berhenti di **Gerbang Persetujuan** dengan penanda amber yang tegas dan tombol aksi yang tidak ambigu.
 
 ### Antislop Dials
-- **ENERGY 1**: Kalem, fokus pada keterbacaan angka dan tugas harian.
+- **ENERGY 2**: Tenang di area tabel dan angka keuangan, hidup dan ekspresif pada **Landing Page**, **Arva**, dan transisi alur **Agen Pembukuan**.
 - **RHYTHM 2**: Hirarki jelas antara header, kartu ringkasan, area kerja utama, dan tabel.
-- **MOTION 1**: Transisi mikro cepat dan fungsional (hover, fokus, buka bottom sheet/dialog); tidak ada animasi dekoratif berlebihan.
+- **MOTION 3**: *Expressive Purposeful Motion* (sesuai ADR-0004) berbasis `motion` (Framer Motion) dengan preset spring (`SPRING_SNAPPY`, `SPRING_GENTLE`, `SPRING_STAMP`), avatar interaktif **Arva** 12 state, visualizer pipeline beranimasi, serta kepatuhan penuh pada `prefers-reduced-motion: reduce`.
 
 ---
 
@@ -35,14 +35,17 @@ Pemilik dan admin keuangan UMKM di Indonesia yang terbiasa bekerja dengan **Micr
 | Arah Palet Warna | Warna logo utama Google dengan disiplin semantik Google Workspace: Biru sebagai aksi utama, Hijau/Kuning/Merah khusus untuk arti status |
 | Gaya Visual M3 | Classic Google Workspace M3 (seperti Gmail, Google Drive, dan Google Sheets): lembaran putih `#FFFFFF` di atas kanvas `#F8F9FA`, garis batas halus `1px solid #DADCE0`, sudut bersih |
 | Mode Tema | **Light Mode saja** untuk seluruh aplikasi (kontras tinggi, terang, konsisten seperti dokumen kerja; tanpa kelas `dark:` atau blok terminal gelap) |
-| Struktur Shell Desktop (`>= 1024px`) | Gaya Google Drive/Gmail: top bar putih `64px` (logo, switcher **Entitas**, badge pajak/wajib pajak, `+ Entitas Baru`, **Periode Akuntansi**, indikator `Data Demo Sintetis` dengan popover, *Reset Data Demo*) + rail kiri `264px` `#F8F9FA` dengan pill `+ Unggah Dokumen` dan 3 kelompok rute (*HARIAN*, *PEMBUKUAN*, *LAPORAN*) |
-| Struktur Shell Mobile (`< 1024px`) | Header ringkas sticky (`ArthaSarvaLogo`, pill **Entitas** membuka *Entity Switcher Bottom Sheet*, pill `Demo`, tombol overflow `more_vert`, sub-strip status) + bilah navigasi bawah M3 5-tab (*Beranda*, *Dokumen*, *Persetujuan*, *Buku*, *Laporan*) + `PembukuanSwitcher` (*Jurnal & Akun* vs *Rekonsiliasi*) |
+| Struktur Shell Desktop (`>= 1024px`) | Gaya Google Drive/Gmail: top bar putih `64px` (logo pita `"A"`, switcher **Entitas**, badge pajak/wajib pajak, `+ Entitas Baru`, **Periode Akuntansi**, indikator `Data Demo Sintetis` / badge aktor akun + `Keluar`, *Reset Data Demo* khusus **Sesi Sandbox**) + rail kiri `264px` `#F8F9FA` dengan pill `+ Unggah Dokumen` dan 3 kelompok rute (*HARIAN*, *PEMBUKUAN*, *LAPORAN*) + **Arva** mengambang di kanan bawah membuka drawer **Percakapan Agen** |
+| Struktur Shell Mobile (`< 1024px`) | Header ringkas sticky (`ArthaSarvaLogo`, pill **Entitas** membuka *Entity Switcher Bottom Sheet*, pill `Demo`, tombol overflow `more_vert`, sub-strip status) + bilah navigasi bawah M3 5-tab (*Beranda*, *Dokumen*, *Persetujuan*, *Buku*, *Laporan*) + `PembukuanSwitcher` (*Jurnal & Akun* vs *Rekonsiliasi*) + **Arva** mengambang di kiri bawah (tanpa menutupi FAB kanan bawah maupun bottom nav) |
+| Halaman Publik & Auth | Landing Page `/` animatif (hero **Arva**, showcase 4 tahap pipeline, dual CTA ke `/dashboard` **Sesi Sandbox**, `/masuk`, `/daftar`, tanpa chrome workspace); halaman `/masuk` & `/daftar` ringan bertema Light Mode M3 |
 | Tata Letak Dashboard | Action-first Calm Home: header entitas, 4 kartu ringkasan KPI (4 kolom desktop, grid `2x2` mobile), baris 3 kartu `Langkah Cepat` (`Unggah Nota`, `Cek Persetujuan`, `Lihat Laporan`), ringkasan `Daftar Akun` SAK EMKM, serta extended FAB `+ Unggah Nota` di mobile |
 | Strategi Bahasa / Copywriting | Istilah formal `GLOSSARY.md` / SAK EMKM sebagai judul utama + 1 baris bantuan Bahasa Indonesia sederhana; selalu menggunakan istilah **Agen Pembukuan** secara konsisten (tanpa istilah generik atau nama agen lain) |
 | Tata Letak `Dokumen & Agen` | Desktop 2 kolom tenang (`55% / 45%`): kiri zona unggah bergaya Google Drive + daftar dokumen expandable; kanan panel **Agen Pembukuan** bergaya Google Workspace dengan checklist bahasa awam, chip `OTONOM` / `GERBANG HITL`, dan banner jeda amber. Di mobile `< 1024px`, switcher tersegmentasi 2 opsi (*Dokumen Sumber* \| *Agen Pembukuan*) menjaga aliran NDJSON tetap aktif saat berpindah tab |
 | Gaya & Kepadatan Tabel | Desktop: Airy Google Sheets (`#F1F3F4` header, tinggi baris nyaman, pemisah horizontal `#DADCE0`, kolom Rupiah rata kanan `Roboto` `tabular-nums`). Mobile `< 1024px`: **kartu bertumpuk (stacked cards)** tanpa scroll tabel horizontal di tampilan utama |
 | Tata Letak `Gerbang Persetujuan` | Kartu persetujuan bertahap (step-by-step): kartu putih dengan garis aksen kiri `4px solid #F9AB00`, strip atas `#FEF7E0`, penjelasan dampak, pratinjau Debit/Kredit berstatus `Seimbang` (tabel mini di desktop, baris bertumpuk di mobile), tombol `Setujui & Posting`, `Ubah & Setujui` (khusus pengajuan jurnal), `Tolak` |
-| Merek / Logo | Komponen SVG `ArthaSarvaLogo` geometris minimalis (`36x36px` bingkai `#F8F9FA` dengan border `#DADCE0`, garis buku kas `#4285F4` dan 4 titik aksen semantik `#4285F4`, `#EA4335`, `#F9AB00`, `#34A853`) di samping wordmark `Artha Sarva` |
+| Merek / Logo | Komponen SVG `ArthaSarvaLogo` (`src/components/ui/artha-sarva-logo.tsx`) berbentuk pita geometris biru huruf **`"A"`** bergradasi (`#1557B0` → `#1A73E8` → `#4285F4` / `#7BB3F7`) selaras dengan bahasa visual **Arva**, di samping wordmark `Artha Sarva` |
+| Maskot / Persona Agen | **Arva** (`src/components/arva/*`): avatar SVG 2D interaktif murni (naga biru-putih dengan headphone dan medali emas **`$`**), 12 ekspresi state real-time, tracking mata/kepala kursor, loop napas/kedip/idle-sleep 45 detik, reaksi klik koin `$`, dan bubble micro-coaching |
+| Percakapan Lintas Halaman | Drawer **Percakapan Agen** (`src/components/chat/agent-chat-drawer.tsx`) yang dibuka dari **Arva** di seluruh rute workspace (full-height bottom/side sheet di mobile dengan target sentuh `>= 48px`), mendukung multi-thread persisten, lampiran **Dokumen Sumber**, chip tool, dan kartu HITL inline |
 | Tipografi & Ikon | `next/font/google` self-hosted: `Plus Jakarta Sans` (`400`–`700`) untuk UI/judul + `Roboto` (`400`–`600`) dengan `tabular-nums` untuk angka/kode/tabel; ikon outline `lucide-react` (nol CDN Google Fonts / Material Symbols eksternal) |
 | Pola Modal & Bottom Sheet | Komponen `ResponsiveSheet` tunggal: dialog M3 terpusat (`rounded-[24px]`) di desktop `>= 1024px` dan bottom sheet (`rounded-t-[24px]`, drag handle `#BDC1C6` `32x4px`) di mobile `< 1024px` |
 
@@ -107,8 +110,12 @@ Kedua font dimuat secara lokal teroptimasi via `next/font/google` di `src/app/la
   - Dilarang menggunakan emoji, ikon robot kartun (`Bot`), kilat, sparkle (`Sparkles`), atau ikon terminal (`Terminal`). Gunakan ikon dokumen/pemeriksaan yang tenang seperti `FileText`, `BookOpen`, `ShieldCheck`, `FileCheck2`, `MessageSquare`, `Plus`, `Play`, dan `Upload`.
   - Tidak ada tag `<link>` eksternal menuju Google Fonts atau Google Material Symbols CDN di `src/app/layout.tsx`.
 - **Logo Geometris `ArthaSarvaLogo` (`src/components/ui/artha-sarva-logo.tsx`)**:
-  - Bingkai `36x36px` (`w-9 h-9`, `rounded-lg`, latar `#F8F9FA`, border `1px solid #DADCE0`).
-  - SVG buku kas geometris dengan garis `#4285F4` (`strokeWidth="1.8"`) dan 4 titik aksen semantik (`#4285F4`, `#EA4335`, `#F9AB00`, `#34A853`), dipasangkan dengan wordmark `Artha Sarva` (`Plus Jakarta Sans`, `16px`, `font-semibold`, `#1F1F1F`) pada desktop atau mode ikon ringkas (`compact`, `showWordmark={false}`) pada header mobile.
+  - Ikon SVG pita geometris biru huruf **`"A"`** berujung membulat dengan dua gradien biru (`#1557B0` / `#1A73E8` / `#4285F4` dan `#7BB3F7` / `#1A73E8`) plus lipatan bayangan simetris (`#1557B0` 18%).
+  - Dipasangkan dengan wordmark `Artha Sarva` (`Plus Jakarta Sans`, `16px`, `font-semibold`, `#1F1F1F`) pada desktop/landing page atau mode ikon ringkas (`compact`, `showWordmark={false}`, `28px`) pada header mobile.
+- **Avatar 2D Interaktif `Arva` (`src/components/arva/*`, ADR-0004)**:
+  - Dibangun 100% dari SVG berlapis dan animasi `motion` (nol PNG sprite, Rive, atau WebGL). Mengenakan headphone dan medali emas bertanda **`$`** (`data-arva-symbol="$"`).
+  - **12 State Ekspresi (`data-arva-state`):** `greeting` (*Halo! Arva Siap*), `processing` (*Sedang Memproses*), `report_processing` (*Memproses Laporan...*), `analyzing` (*Sedang Menganalisis*), `understanding` (*Memahami Data*), `presenting` (*Menampilkan Analisis*), `report_success` (*Laporan Berhasil*), `success` (*Sukses!*), `thanks` (*Terima Kasih!* dengan koin `$`), `alert` (*Ada Perhatian!*), `validating` (*Validasi Data*), dan `sleeping` (*Istirahat Dulu* setelah 45 detik tidak aktif).
+  - Mendukung tracking mata/kepala mengikuti kursor (`arva-pupils`), napas/kedip otonom, bubble micro-coaching yang bisa ditutup lewat tombol atau `Escape`, serta klik untuk membuka **Percakapan Agen**.
 
 ### Bentuk, Garis & Elevasi (Keamanan Radius Tailwind v4)
 - **Keamanan token radius**: Di Tailwind v4, jangan menimpa token `--radius-xl` secara global yang dapat mengecilkan `rounded-2xl` (`16px`) atau `rounded-3xl` (`24px`). Gunakan kelas utilitas eksplisit beserta `--radius-dialog: 24px`:
@@ -121,10 +128,11 @@ Kedua font dimuat secara lokal teroptimasi via `next/font/google` di `src/app/la
 - **Garis & bayangan**:
   - Tampilan datar dan bersih: kartu dan sheet tabel memakai `1px solid #DADCE0` di atas kanvas `#F8F9FA` tanpa shadow tebal.
   - Utilitas shadow khusus di `src/app/globals.css`: `.drive-pill-shadow` untuk pill `+ Unggah Dokumen`, `.m3-dialog-shadow` untuk dialog/popover desktop, `.m3-sheet-shadow` untuk bottom sheet mobile, dan `.m3-fab-shadow` untuk FAB mobile.
-- **Gerakan (Motion 1)**:
-  - Transisi state hover/warna `120ms`–`150ms ease-out`.
-  - Transisi bottom sheet/dialog `200ms`–`220ms cubic-bezier(0.2, 0, 0, 1)`.
-  - Aturan `@media (prefers-reduced-motion: reduce)` menonaktifkan seluruh durasi animasi dan transisi secara global.
+- **Gerakan (`MOTION 3` — Expressive Purposeful Motion, ADR-0004)**:
+  - Preset spring bersama di `src/components/motion/primitives.ts`: `SPRING_SNAPPY` (kontrol, tab, drawer, transisi cepat), `SPRING_GENTLE` (kartu masuk & stagger), `SPRING_STAMP` (stempel perayaan `TERPOSTING` pasca-persetujuan HITL), dan `VIEWPORT_ONCE` untuk animasi scroll-reveal pada Landing Page.
+  - Utilitas CSS di `src/app/globals.css`: `.artha-shimmer` (loading skeleton), `.artha-amber-pulse` (cincin amber saat **Gerbang Persetujuan** menjeda eksekusi), dan `.artha-connector-flow` (aliran konektor pipeline agen).
+  - Komponen gerak terfokus di `src/components/motion/`: `AnimatedNumber`, `AgentPipelineVisualizer`, `PostingCelebration`, dan utilitas stagger.
+  - Aturan `@media (prefers-reduced-motion: reduce)` menonaktifkan seluruh durasi animasi CSS secara global serta menghentikan pointer tracking **Arva** (`data-arva-reduced-motion="true"`) sambil mempertahankan pose yang jelas.
 
 ---
 
@@ -189,7 +197,15 @@ Tepat di bawah header bila ada notifikasi status (`role="status" data-testid="wo
 
 Semua konten, tombol, dan status di bawah ini selaras langsung dengan rute dan data API/DB live Artha Sarva (tidak ada data mock statis).
 
-### Layar 1: Dashboard / Beranda (`/`)
+### Layar 0: Landing Page Publik (`/`) & Auth (`/masuk`, `/daftar`)
+- **Tujuan**: Memperkenalkan produk dalam hitungan detik dengan **MOTION 3** dan memberi dua jalur masuk yang jelas sesuai **ADR-0003**.
+- **Landing Page (`/`, `src/components/landing/landing-page.tsx`)**:
+  - Bebas dari chrome workspace (`entity-switcher` tidak dirender). Header memuat `ArthaSarvaLogo` pita `"A"` serta CTA `Masuk` (`landing-login-cta`) dan `Daftar` (`landing-register-cta`).
+  - Hero interaktif menampilkan **Arva** (`landing-arva-hero-trigger`, tracking kursor & medali `$`) serta tombol utama `Coba Sesi Sandbox` (`landing-sandbox-cta` menuju `/dashboard`).
+  - Showcase pipeline 4 tahap interaktif (`landing-pipeline-showcase`): *Dokumen Sumber*, *Agen Pembukuan* (13 tool otonom), *Gerbang Persetujuan* (jeda wajib HITL), dan *Laporan & Pajak*; setiap klik mengubah detail panel (`landing-stage-detail`) sekaligus ekspresi `data-arva-state` pada **Arva**.
+- **Halaman Auth (`/masuk`, `/daftar`)**: Formulir Light Mode M3 bersih dengan label Bahasa Indonesia, peran `Pemilik UMKM` / `Akuntan KJA`, dan validasi inline.
+
+### Layar 1: Dashboard / Beranda (`/dashboard`)
 - **Tujuan**: Memberi gambaran kondisi usaha yang tenang dalam 5 detik dan mengarahkan langkah berikutnya.
 - **Header Entitas**: Label kecil `Dashboard Entitas` (`#0B57D0`), judul `active-entity-heading`, helper 1 baris berisi `businessType`, status pajak (`Non-PKP (PPh Final UMKM 0,5%)` atau `Pengusaha Kena Pajak (PKP)`), dan `NPWP Sintetis` dari entitas aktif.
 - **Baris 4 Kartu KPI** (grid `4` kolom desktop, grid kompak `2x2` di mobile `< 1024px`; lembaran putih `#FFFFFF`, border `#DADCE0`, sudut `12px`):
@@ -214,7 +230,8 @@ Semua konten, tombol, dan status di bawah ini selaras langsung dengan rute dan d
     - Kartu unggah dengan area dropzone bergaris putus (`data-testid="document-dropzone"`, `tabIndex={-1}`, fokus ring `#0B57D0`, fokus otomatis via `focus=upload` atau event `artha-sarva:focus-upload`), dukungan drag-and-drop & file picker (`document-file-input`), pemilih jenis dokumen (`Nota Belanja`, `Faktur Pemasok`, `Bukti Transfer WA`, `Mutasi Bank`, `Dokumen Lain`), tombol utama `Unggah Dokumen`, dan tombol `Muat Sampel Nota & Mutasi BCA` (`sample-kit-button`).
     - Daftar `Dokumen Sumber` (`document-row`) yang menampilkan nama file, chip jenis dokumen, badge akurasi (`>= 75%` hijau, `< 75%` amber), pemasok, tanggal, dan nominal total `tabular-nums`, serta tombol ekspansi (`document-expand-toggle`) untuk membuka detail OCR per kolom, item baris, indikasi pajak, dan aksi *Buat Draf Jurnal* / *Ajukan ke Gerbang Persetujuan*.
   - **Kolom Kanan (`Agen Pembukuan`, `src/components/agent-panel.tsx`, `data-testid="agent-panel"`)**:
-    - Kartu putih `#FFFFFF` dengan garis aksen biru `4px` (`bg-[#1A73E8]`) di bagian atas, ikon `FileText` tenang, judul `Agen Pembukuan`, dan badge `10 Tool Otonom • 4 Gerbang HITL`.
+    - Header: ikon `FileText` tenang, judul `Agen Pembukuan`, badge `13 Tool Otonom • 4 Gerbang HITL`, serta tautan sinkronisasi ke **Percakapan Agen** (`agent-panel-chat-sync`, `open-chat-from-agent-panel`).
+    - Komponen `AgentPipelineVisualizer` (`agent-pipeline-visualizer`) yang menampilkan cincin denyut amber (`agent-pipeline-hitl-pulse`) saat berhenti di **Gerbang Persetujuan**.
     - Tombol satu klik `Jalankan Alur Agen` (`run-agent-workflow-button`).
     - Command bar Bahasa Indonesia (`agent-command-input` + `agent-command-submit`, kirim dengan `Enter` tanpa `Shift`) dan 3 chip saran klik cepat.
     - Panel progres (`agent-trace-panel`) berisi daftar checklist tenang mode terang (`agent-trace-step`) yang memadukan penjelasan Bahasa Indonesia dengan chip nama tool (`create_draft_journal`, `request_post_journals`, dll.), chip verifikasi `OTONOM` / `GERBANG HITL`, serta durasi eksekusi (nol styling terminal gelap).
@@ -273,6 +290,18 @@ Semua konten, tombol, dan status di bawah ini selaras langsung dengan rute dan d
   3. `Referensi Regulasi Pajak` (`regulation-search-section`): Pencarian kata kunci (`regulation-search-input`) dan 4 chip filter kategori (`PP 55/2022`, `UU HPP`, `PMK PPN`, `SAK EMKM`, `data-testid="regulation-category-chip"`, `aria-pressed`, dapat diklik ulang untuk kembali menampilkan semua regulasi).
   4. `Jejak Audit` (`audit-log-section`): Tabel baca-saja berlabel `Terkunci Permanen` di desktop (`audit-log-row`) dan kartu bertumpuk di mobile (`mobile-audit-log-row`), lengkap dengan tombol `Lihat State` yang menampilkan diff BEFORE/AFTER di panel `#F8F9FA` mode terang (tanpa blok terminal gelap).
 
+### Komponen Lintas Halaman: Percakapan Agen (`src/components/chat/agent-chat-drawer.tsx`)
+- **Pemicu**: Klik **Arva** (`arva-companion-trigger`) dari rute workspace mana pun atau tombol di `AgentPanel` `/dokumen-agen`.
+- **Struktur Drawer (`agent-chat-drawer`)**:
+  - Desktop `>= 1024px`: Drawer kanan ramping dengan header berisi avatar **Arva**, pil konteks rute aktif (`chat-context-pill`), pemilih thread (`chat-thread-select`), tombol `+ Percakapan Baru` (`chat-new-thread-button`), dan tombol tutup (`chat-drawer-close`).
+  - Mobile `< 1024px`: Sheet penuh layar (`>= 390px` lebar, `>= 800px` tinggi) dengan seluruh tombol kontrol memenuhi target sentuh `>= 48x48px`.
+- **Kemampuan Interaktif**: Multi-turn persisten PostgreSQL lintas navigasi/reload, composer lampiran **Dokumen Sumber** (`chat-file-input`, `chat-composer-attachments`, `chat-attachment-preview`), chip pemanggilan tool collapsible (`chat-tool-chips`, `chat-tool-chips-toggle`, label `OTONOM` / `GERBANG HITL`), serta kartu **Gerbang Persetujuan** inline (`chat-approval-card`, `chat-approve-button`, `chat-reject-button`, validasi alasan minimal 3 karakter).
+
+### Komponen Pendukung Produksi
+- **Pratinjau Dokumen Sumber (`src/components/documents/document-preview-modal.tsx`)**: Modal pratinjau inline aman (gambar/PDF dengan `X-Content-Type-Options: nosniff` dan `Content-Disposition: inline`) dari `/dokumen-agen` maupun tampilan berdampingan bersama baris jurnal di `/gerbang-persetujuan`.
+- **Periode Akuntansi & Daftar Akun Kustom (`src/components/ledger/period-account-modals.tsx`)**: `ResponsiveSheet` untuk membuat **Periode Akuntansi** baru (dengan deteksi tumpang tindih) dan kode **Daftar Akun** kustom (validasi duplikasi) yang langsung muncul di formulir **Draf Jurnal**.
+- **Pemulihan Error Ramah Arva (`src/components/ui/arva-recovery-view.tsx`)**: Digunakan oleh error boundary dan `not-found` agar pesan error tetap tenang dalam Light Mode M3.
+
 ### Pola `ResponsiveSheet`: Modal Desktop & Bottom Sheet Mobile (`src/components/ui/responsive-sheet.tsx`)
 Digunakan bersama oleh `CreateEntityModal`, `MobileEntitySheet`, `DraftJournalSheet`, `CorrectionJournalSheet`, `ClosePeriodSheet`, dan `MobileExportSheet`:
 - Merender **satu** kontainer `role="dialog" aria-modal="true"` dengan backdrop `bg-[#1F1F1F]/45`.
@@ -322,7 +351,7 @@ Digunakan bersama oleh `CreateEntityModal`, `MobileEntitySheet`, `DraftJournalSh
    - **Laporan & Pajak (`/laporan-pajak`, `src/app/laporan-pajak/page.tsx`, `src/components/reports/*`)**:
      `period-selector`, `export-pdf-financial`, `export-pdf-tax`, `export-csv-ledger`, `export-csv-income`, `export-csv-balance`, `export-csv-tax`, `mobile-export-sheet-trigger`, `mobile-export-sheet`, `mobile-export-pdf-financial`, `mobile-export-pdf-tax`, `mobile-export-csv-ledger`, `mobile-export-csv-income`, `mobile-export-csv-balance`, `mobile-export-csv-tax`, `income-statement-section`, `total-revenue-value`, `total-expenses-value`, `net-income-value`, `balance-sheet-section`, `neraca-balance-badge`, `total-assets-value`, `total-liabilities-value`, `total-equity-value`, `total-liabilities-equity-value`, `tax-summary-section`, `tax-summary-status`, `tax-regime-summary`, `request-finalize-tax-button`, `tax-net-payable-value`, `ppn-keluaran-value`, `ppn-masukan-value`, `tax-citation-link`, `regulation-search-section`, `regulation-search-input`, `regulation-category-chip`, `audit-log-section`, `audit-log-row`, `mobile-audit-log-row`.
 2. **Aturan Keunikan `data-testid`**: Komponen responsif (dialog/sheet, `agent-panel`, `coa-table`, kartu `approval-request-card`) dirender sebagai satu instance DOM agar query strict-mode Playwright tidak bentrok; elemen berulang khusus desktop vs mobile memakai prefiks `mobile-*` pada versi mobile (`posted-journal-card` vs `mobile-posted-journal-card`, `audit-log-row` vs `mobile-audit-log-row`, `export-*` vs `mobile-export-*`).
-3. **Jaga Aturan Domain & ADR-0001 / ADR-0002**: Tidak ada perubahan rute API (`src/app/api/**`), skema/migrasi Postgres (`src/db/**`), atau layanan backend (`src/services/**`). Posting tetap wajib melewati **Gerbang Persetujuan**, jurnal terposting tetap imutabel, dan isolasi antar Entitas tetap ketat.
+3. **Jaga Aturan Domain & ADR-0001 / ADR-0003 / ADR-0004**: Posting tetap wajib melewati **Gerbang Persetujuan**, **Jurnal Terposting** tetap imutabel, isolasi `owner_scope` + lintas **Entitas** ketat (termasuk di **Sesi Sandbox** & akun produksi), dan seluruh animasi **Arva** / `MOTION 3` wajib menghormati `prefers-reduced-motion: reduce`.
 4. **Dekomposisi Modul Terpadu (`< 800` baris per file sesuai `CODING_STANDARDS.md`)**:
    - Primitif & Shell: `src/components/ui/artha-sarva-logo.tsx`, `src/components/ui/responsive-sheet.tsx`, `src/components/ui/status-badge.tsx`, `src/components/app-shell.tsx`, `src/components/mobile-entity-sheet.tsx`, `src/components/pembukuan-switcher.tsx`, `src/components/create-entity-modal.tsx`.
    - Modul Jurnal & Buku Besar (`src/components/ledger/`): `posted-ledger-table.tsx`, `draft-journals-panel.tsx`, `chart-of-accounts-section.tsx`, `journal-modals.tsx`.
@@ -359,7 +388,7 @@ Color Palette (Google Logo Colors with Strict Google Workspace Semantic Discipli
 - Google Green (Balanced, Posted, Approved, Matched, Open Period, High OCR Confidence): #E6F4EA fill with #137333 text (5.24:1), #34A853 decorative dot only
 - Google Yellow/Amber (HITL Approval Gate, Pending Queue, Caution, Low OCR Confidence, Demo Notice): #FEF7E0 fill with #8A4F00 text (6.13:1), #F9AB00 or #FBBC05 decorative left border/dot only (never use bright yellow for text)
 - Google Red (Errors, Rejected, Unbalanced, Mismatch, Critical Anomaly): #FCE8E6 fill with #B3261E text (5.55:1), #C5221F destructive button/text (5.80:1), #EA4335 decorative dot only
-- Brand Mark Only: Geometric 4-dot ledger SVG (ArthaSarvaLogo) inside a 36x36px #F8F9FA rounded frame (1px #DADCE0), using #4285F4 stroke and 4 semantic dots (#4285F4, #EA4335, #F9AB00, #34A853) beside clean "Artha Sarva" wordmark. Never use #4285F4 for text or button fills.
+- Brand Mark Only: Geometric blue "A" ribbon SVG (ArthaSarvaLogo) with smooth rounded apex gradients (#1557B0, #1A73E8, #4285F4, #7BB3F7) beside clean "Artha Sarva" wordmark. Pair with code-built 2D dragon avatar Arva wearing headphones and a gold "$" medallion. Never use #4285F4 for text or button fills.
 
 Typography & Icons (100% Self-Hosted, Zero External CDN Links):
 - Headings, Navigation, Buttons & Labels: next/font/google Plus Jakarta Sans (weights 400-700)
@@ -377,7 +406,7 @@ Layout & Responsive Breakpoint (lg / 1024px):
 - Copywriting Rule: All visible UI copy is in clear Bahasa Indonesia using canonical GLOSSARY.md terms (always "Agen Pembukuan", never generic or alternative agent labels). Never use em dashes or double hyphens in visible UI copy.
 ```
 
-### Prompt 1: App Shell & Dashboard (`/`)
+### Prompt 1: App Shell & Dashboard (`/dashboard`)
 
 ```text
 Apply the Artha Sarva Design System (Classic Google Workspace M3, Light Mode only, Google Blue #1A73E8 primary, #1557B0 hover, #1F1F1F on-surface, self-hosted Plus Jakarta Sans + Roboto tabular-nums, lucide-react outline icons).
@@ -386,7 +415,7 @@ Design the main App Shell and Dashboard screen ("Dashboard") for Artha Sarva, an
 
 Desktop App Shell (>= 1024px):
 - Top bar (64px, #FFFFFF, 1px solid #DADCE0 bottom border):
-  - Left: ArthaSarvaLogo (36x36px #F8F9FA frame, #4285F4 ledger stroke with 4-color accent dots) + wordmark "Artha Sarva".
+  - Left: ArthaSarvaLogo (geometric blue "A" ribbon SVG) + wordmark "Artha Sarva".
   - Center: Live Entitas Aktif select dropdown, tax status chip ("Non-PKP" or "PKP"), taxpayer chip ("Orang Pribadi" or "Badan"), and "+ Entitas Baru" button.
   - Right: Active Periode Akuntansi pill, compact amber "Data Demo Sintetis" indicator button (#FEF7E0 fill, #8A4F00 text) toggling a "Mode Demo Instan" disclaimer popover, and outlined button "Reset Data Demo".
 - Left rail (264px, #F8F9FA):
@@ -431,7 +460,7 @@ Left Column: Dokumen Sumber (Google Drive style):
 
 Right Column: Agen Pembukuan (calm Google Workspace assistant card):
 - White card (#FFFFFF, 1px solid #DADCE0, 16px radius) with a 4px Google Blue (#1A73E8) top accent bar.
-- Header: Calm FileText icon, title "Agen Pembukuan" (canonical GLOSSARY.md naming only), badge "10 Tool Otonom • 4 Gerbang HITL", and 1-line helper.
+- Header: Calm FileText icon, title "Agen Pembukuan" (canonical GLOSSARY.md naming only), badge "13 Tool Otonom • 4 Gerbang HITL", and 1-line helper.
 - Prominent primary filled Google Blue pill button: "Jalankan Alur Agen".
 - Plain-Indonesian Command Bar (Enter-to-submit textarea + 48dp/40dp send button) and 3 clickable quick-prompt chips.
 - Calm Light-Mode Checklist Progress Panel (#F8F9FA inset, zero dark terminal styling): pairs plain-Indonesian step explanations with subtle tool name chips (e.g., create_draft_journal, request_post_journals), "OTONOM" / "GERBANG HITL" verification chips, and execution latency.

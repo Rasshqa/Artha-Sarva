@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api-error";
+import { requireEntityAccess } from "@/lib/auth/session";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { runAgentOrchestrator, runAgentRequestSchema } from "@/services/agent";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(
   request: Request,
@@ -11,6 +14,9 @@ export async function POST(
 ) {
   try {
     const { id: entityId } = await context.params;
+    const session = await requireEntityAccess(request, entityId);
+    const rateLimited = enforceRateLimit(request, "agent_run", session.ownerScope);
+    if (rateLimited) return rateLimited;
     const rawBody = await request.json().catch(() => ({}));
     const parsed = runAgentRequestSchema.parse(rawBody);
 

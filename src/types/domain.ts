@@ -12,6 +12,25 @@ export type NormalBalance = "DEBIT" | "CREDIT";
 
 export type AccountingPeriodStatus = "TERBUKA" | "TUTUP_BUKU";
 
+export type UserRole = "PEMILIK_UMKM" | "AKUNTAN_KJA";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+}
+
+export type SessionMode = "SANDBOX" | "AUTHENTICATED";
+
+export interface WorkspaceSession {
+  mode: SessionMode;
+  ownerScope: string;
+  actorLabel: string;
+  user: AuthUser | null;
+  sandboxSessionId: string | null;
+}
+
 export interface Entity {
   id: string;
   name: string;
@@ -20,6 +39,8 @@ export interface Entity {
   businessType: string;
   npwp: string | null;
   isDemoSeed: boolean;
+  ownerScope?: string;
+  lastActiveAt?: string;
   createdAt: string;
 }
 
@@ -394,6 +415,11 @@ export interface AgentRun {
   triggerMode: AgentRunTriggerMode;
   instruction: string;
   adapterMode: "LIVE" | "STUB";
+  modelId?: string | null;
+  fallbackUsed?: boolean;
+  fallbackReason?: string | null;
+  hitlOutcomeSummary?: string | null;
+  hitlSyncedAt?: string | null;
   status: AgentRunStatus;
   planSteps: string[];
   summary: string;
@@ -412,6 +438,13 @@ export type AgentStreamEvent =
       triggerMode: AgentRunTriggerMode;
       instruction: string;
       adapterMode: "LIVE" | "STUB";
+      modelId?: string;
+    }
+  | {
+      type: "fallback_activated";
+      runId: string;
+      adapterMode: "STUB";
+      reason: string;
     }
   | {
       type: "plan";
@@ -444,5 +477,147 @@ export type AgentStreamEvent =
   | {
       type: "run_error";
       runId: string;
+      error: string;
+    };
+
+export type AgentConversationRole = "USER" | "ASSISTANT" | "SYSTEM";
+
+export interface AgentChatToolSummary {
+  stepIndex: number;
+  toolName: string;
+  toolCategory: AgentToolCategory;
+  status: AgentToolCallStatus;
+  outcomeSummary: string;
+  durationMs: number;
+  args?: Record<string, unknown>;
+}
+
+export interface AgentChatAttachment {
+  id: string;
+  fileName: string;
+  documentType: SourceDocumentType;
+  mimeType: string;
+  fileSizeBytes: number;
+  status: SourceDocumentStatus;
+  confidenceScore: number | null;
+  extractedVendor: string | null;
+  extractedTotalAmount: number | null;
+  extractedDate: string | null;
+}
+
+export interface AgentChatContextMetadata {
+  currentRoute?: string | null;
+  activePeriodId?: string | null;
+  activePeriodLabel?: string | null;
+  adapterMode?: "LIVE" | "STUB";
+  modelId?: string | null;
+  fallbackUsed?: boolean;
+  fallbackReason?: string | null;
+  planSteps?: string[];
+  eventKind?: "CHAT" | "HITL_DECISION_UPDATE";
+  approvalId?: string;
+  approvalStatus?: ApprovalRequestStatus;
+  decisionBy?: string | null;
+}
+
+export interface AgentConversationSummary {
+  id: string;
+  entityId: string;
+  ownerScope: string;
+  title: string;
+  createdBy: string;
+  lastMessageAt: string;
+  createdAt: string;
+  updatedAt: string;
+  messageCount: number;
+  lastMessagePreview: string;
+}
+
+export interface AgentConversationMessage {
+  id: string;
+  conversationId: string;
+  entityId: string;
+  role: AgentConversationRole;
+  content: string;
+  agentRunId: string | null;
+  attachmentDocumentIds: string[];
+  attachments: AgentChatAttachment[];
+  toolCallsSummary: AgentChatToolSummary[];
+  approvalRequestIds: string[];
+  approvals: ApprovalRequest[];
+  contextMetadata: AgentChatContextMetadata;
+  createdAt: string;
+}
+
+export interface AgentConversationDetail {
+  conversation: AgentConversationSummary;
+  messages: AgentConversationMessage[];
+}
+
+export type AgentChatStreamEvent =
+  | {
+      type: "message_started";
+      conversationId: string;
+      conversationTitle: string;
+      userMessage: AgentConversationMessage;
+      assistantMessageId: string;
+      runId: string;
+      adapterMode: "LIVE" | "STUB";
+      modelId?: string;
+    }
+  | {
+      type: "fallback_activated";
+      conversationId: string;
+      runId: string;
+      adapterMode: "STUB";
+      reason: string;
+    }
+  | {
+      type: "plan";
+      conversationId: string;
+      runId: string;
+      steps: string[];
+    }
+  | {
+      type: "tool_call_start";
+      conversationId: string;
+      runId: string;
+      stepIndex: number;
+      toolName: string;
+      toolCategory: AgentToolCategory;
+      args: Record<string, unknown>;
+    }
+  | {
+      type: "tool_call_result";
+      conversationId: string;
+      runId: string;
+      toolCall: AgentToolCall;
+    }
+  | {
+      type: "text_delta";
+      conversationId: string;
+      messageId: string;
+      delta: string;
+    }
+  | {
+      type: "approval_pause";
+      conversationId: string;
+      runId: string;
+      pendingApprovalIds: string[];
+      approvals: ApprovalRequest[];
+      message: string;
+    }
+  | {
+      type: "message_completed";
+      conversationId: string;
+      conversation: AgentConversationSummary;
+      userMessage: AgentConversationMessage;
+      assistantMessage: AgentConversationMessage;
+      run: AgentRun;
+    }
+  | {
+      type: "error";
+      conversationId?: string;
+      runId?: string;
       error: string;
     };

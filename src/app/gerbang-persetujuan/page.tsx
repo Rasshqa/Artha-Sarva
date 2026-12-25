@@ -1,11 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
-  AlertTriangle, CheckCircle2, ChevronDown, Edit3, FileText, Landmark, Lock,
+  AlertTriangle, CheckCircle2, ChevronDown, Edit3, Eye, FileText, Landmark, Lock,
   PauseCircle, ShieldCheck, XCircle,
 } from "lucide-react";
+import { useArvaOptional } from "@/components/arva";
+import { usePrefersReducedMotion } from "@/components/arva/use-arva-motion";
+import { DocumentPreviewModal } from "@/components/documents/document-preview-modal";
 import { useEntityWorkspace } from "@/components/entity-context";
+import {
+  PostingCelebration,
+  ShimmerSkeleton,
+  SPRING_GENTLE,
+  SPRING_SNAPPY,
+} from "@/components/motion";
 import { StatusBadge, type StatusBadgeVariant } from "@/components/ui/status-badge";
 import { formatDateId, formatDateTimeId, formatIdr } from "@/lib/format";
 import type {
@@ -68,6 +78,22 @@ function readNumberField(
 ): number | null {
   const val = record?.[key];
   return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
+function resolveSourceDocumentId(req: ApprovalRequest): string | null {
+  if (req.journalEntry?.sourceDocumentId) {
+    return req.journalEntry.sourceDocumentId;
+  }
+  const ev = req.evidenceSummary.find(
+    (item) =>
+      typeof item.refId === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        item.refId,
+      ) &&
+      item.refId !== req.journalEntry?.id &&
+      /dokumen|nota|faktur|bukti|mutasi/i.test(item.label),
+  );
+  return ev?.refId ?? null;
 }
 
 function formatRequestRationale(rationale: string | null | undefined, isPending: boolean): string {
@@ -332,6 +358,8 @@ function EditAndApprovePanel({
 
 export default function GerbangPersetujuanPage() {
   const { context, activeEntityId, refreshContext, showNotice } = useEntityWorkspace();
+  const arva = useArvaOptional();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const [requests, setRequests] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -343,6 +371,24 @@ export default function GerbangPersetujuanPage() {
   const [editDescription, setEditDescription] = useState("");
   const [editReason, setEditReason] = useState("");
   const [editLines, setEditLines] = useState<EditLineState[]>([]);
+  const [previewTarget, setPreviewTarget] = useState<{
+    documentId: string;
+    journalEntry: JournalEntry | null;
+  } | null>(null);
+  const [celebration, setCelebration] = useState<{
+    visible: boolean;
+    label: string;
+    subtitle: string;
+  }>({ visible: false, label: "TERPOSTING", subtitle: "" });
+  const celebrationTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (celebrationTimerRef.current !== undefined) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+    };
+  }, []);
 
   const fetchApprovals = useCallback(async () => {
     if (!activeEntityId) return;
@@ -456,6 +502,31 @@ export default function GerbangPersetujuanPage() {
               ? "Ringkasan Pajak berhasil difinalisasi dan dicatat di Jejak Audit."
               : "Jurnal Terposting berhasil dibukukan secara permanen ke Buku Besar.";
       showNotice(message);
+      if (decision !== "REJECT") {
+        if (celebrationTimerRef.current !== undefined) {
+          window.clearTimeout(celebrationTimerRef.current);
+        }
+        setCelebration({
+          visible: true,
+          label:
+            req.requestType === "CLOSE_PERIOD"
+              ? "TUTUP BUKU"
+              : req.requestType === "FINALIZE_TAX_SUMMARY"
+                ? "DIFINALISASI"
+                : "TERPOSTING",
+          subtitle: message,
+        });
+        celebrationTimerRef.current = window.setTimeout(() => {
+          setCelebration((prev) => ({ ...prev, visible: false }));
+        }, 2800);
+      }
+      arva?.triggerReaction(decision === "REJECT" ? "understanding" : "thanks", {
+        durationMs: 4500,
+        bubble: {
+          title: decision === "REJECT" ? "Pengajuan Ditolak" : "Terima Kasih!",
+          message,
+        },
+      });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Gagal memproses keputusan");
     } finally {
@@ -465,6 +536,11 @@ export default function GerbangPersetujuanPage() {
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <PostingCelebration
+        visible={celebration.visible}
+        label={celebration.label}
+        subtitle={celebration.subtitle}
+      />
       <section className="flex flex-col gap-1.5">
         <span className="text-[12px] font-semibold uppercase tracking-[0.5px] text-[#0B57D0]">
           Kendali Manusia (HITL) • {context.entity.name}
@@ -500,15 +576,23 @@ export default function GerbangPersetujuanPage() {
               aria-controls="approval-tabpanel"
               data-testid={item.id}
               onClick={() => setTab(item.key)}
-              className={`inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap border-b-[3px] px-1 text-[13px] leading-5 transition-colors duration-150 ease-out sm:text-[14px] ${
+              className={`relative inline-flex min-h-[48px] shrink-0 items-center justify-center whitespace-nowrap px-1 text-[13px] leading-5 transition-colors duration-150 ease-out sm:text-[14px] ${
                 active
-                  ? "border-[#1A73E8] font-semibold text-[#0B57D0]"
-                  : "border-transparent font-medium text-[#444746] hover:text-[#1F1F1F]"
+                  ? "font-semibold text-[#0B57D0]"
+                  : "font-medium text-[#444746] hover:text-[#1F1F1F]"
               }`}
             >
               <span className="whitespace-nowrap">
                 {item.label} (<span className="font-metric tabular-nums">{item.count}</span>)
               </span>
+              {active && (
+                <motion.span
+                  layoutId="approval-tab-underline"
+                  transition={prefersReducedMotion ? { duration: 0.01 } : SPRING_SNAPPY}
+                  className="absolute inset-x-0 bottom-0 h-[3px] rounded-t-sm bg-[#1A73E8]"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           );
         })}
@@ -530,8 +614,14 @@ export default function GerbangPersetujuanPage() {
         aria-labelledby={tab === "PENDING" ? "approval-tab-pending" : "approval-tab-history"}
       >
         {loading ? (
-          <div className="rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6 text-[14px] text-[#5F6368]">
-            Memuat antrean Gerbang Persetujuan...
+          <div className="flex flex-col gap-4" role="status" aria-label="Memuat antrean Gerbang Persetujuan...">
+            {[0, 1].map((idx) => (
+              <div key={idx} className="flex flex-col gap-3 rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6">
+                <ShimmerSkeleton className="h-5 w-44" />
+                <ShimmerSkeleton className="h-6 w-80 max-w-full" />
+                <ShimmerSkeleton className="h-20 w-full rounded-xl" />
+              </div>
+            ))}
           </div>
         ) : visibleRequests.length === 0 ? (
           <div className="rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] p-6">
@@ -560,6 +650,7 @@ export default function GerbangPersetujuanPage() {
               const taxNetPayable = readNumberField(req.proposedState, "netTaxPayable");
               const taxPeriodLabel =
                 readStringField(req.proposedState, "periodLabel") ?? req.period?.label ?? "Periode aktif";
+              const sourceDocId = resolveSourceDocumentId(req);
               const cardBorderAccent = isPending
                 ? "border-l-4 border-l-[#F9AB00]"
                 : req.status === "REJECTED"
@@ -567,9 +658,12 @@ export default function GerbangPersetujuanPage() {
                   : "border-l-4 border-l-[#137333]";
 
               return (
-                <article
+                <motion.article
                   key={req.id}
                   data-testid="approval-request-card"
+                  initial={prefersReducedMotion ? false : { opacity: 0.01, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={SPRING_GENTLE}
                   className={`overflow-hidden rounded-2xl border border-[#DADCE0] bg-[#FFFFFF] ${cardBorderAccent}`}
                 >
                   <div className={`flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between lg:px-6 ${
@@ -644,6 +738,22 @@ export default function GerbangPersetujuanPage() {
                             <li>Tidak ada lampiran bukti tambahan.</li>
                           )}
                         </ul>
+                        {sourceDocId && (
+                          <button
+                            type="button"
+                            data-testid="approval-preview-document-button"
+                            onClick={() =>
+                              setPreviewTarget({
+                                documentId: sourceDocId,
+                                journalEntry: req.journalEntry,
+                              })
+                            }
+                            className="mt-3 inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-full border border-[#747775] bg-[#FFFFFF] px-4 text-[13px] font-medium text-[#0B57D0] transition-colors hover:bg-[#F1F3F4] lg:min-h-[38px]"
+                          >
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Pratinjau Dokumen Sumber</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -693,27 +803,45 @@ export default function GerbangPersetujuanPage() {
                       </div>
                     )}
 
-                    {editingId === req.id && req.journalEntry && canEditAndApprove && (
-                      <EditAndApprovePanel
-                        reqId={req.id}
-                        accounts={context.accounts}
-                        description={editDescription}
-                        reason={editReason}
-                        lines={editLines}
-                        totalDebit={editTotalDebit}
-                        totalCredit={editTotalCredit}
-                        balanced={editBalanced}
-                        busy={busyId === req.id}
-                        onDescriptionChange={setEditDescription}
-                        onReasonChange={setEditReason}
-                        onLinesChange={setEditLines}
-                        onCancel={() => setEditingId(null)}
-                        onSubmit={() => void executeDecision(req, "EDIT_AND_APPROVE")}
-                      />
-                    )}
+                    <AnimatePresence initial={false}>
+                      {editingId === req.id && req.journalEntry && canEditAndApprove && (
+                        <motion.div
+                          key="edit-panel"
+                          initial={prefersReducedMotion ? false : { opacity: 0.01, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                          transition={SPRING_GENTLE}
+                        >
+                          <EditAndApprovePanel
+                            reqId={req.id}
+                            accounts={context.accounts}
+                            description={editDescription}
+                            reason={editReason}
+                            lines={editLines}
+                            totalDebit={editTotalDebit}
+                            totalCredit={editTotalCredit}
+                            balanced={editBalanced}
+                            busy={busyId === req.id}
+                            onDescriptionChange={setEditDescription}
+                            onReasonChange={setEditReason}
+                            onLinesChange={setEditLines}
+                            onCancel={() => setEditingId(null)}
+                            onSubmit={() => void executeDecision(req, "EDIT_AND_APPROVE")}
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
-                    {rejectingId === req.id && (
-                      <div className="flex flex-col gap-3 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6]/50 p-4">
+                    <AnimatePresence initial={false}>
+                      {rejectingId === req.id && (
+                        <motion.div
+                          key="reject-panel"
+                          initial={prefersReducedMotion ? false : { opacity: 0.01, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={prefersReducedMotion ? undefined : { opacity: 0, y: -4 }}
+                          transition={SPRING_GENTLE}
+                          className="flex flex-col gap-3 rounded-xl border border-[#EA4335]/40 bg-[#FCE8E6]/50 p-4"
+                        >
                         <label htmlFor={`reject-reason-${req.id}`} className="block text-[13px] font-semibold text-[#B3261E]">
                           Alasan Penolakan (wajib dicatat di Jejak Audit)
                         </label>
@@ -746,8 +874,9 @@ export default function GerbangPersetujuanPage() {
                             Konfirmasi Tolak
                           </button>
                         </div>
-                      </div>
-                    )}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                   </div>
 
                   {isPending && editingId !== req.id && rejectingId !== req.id && (
@@ -794,12 +923,20 @@ export default function GerbangPersetujuanPage() {
                       </div>
                     </div>
                   )}
-                </article>
+                </motion.article>
               );
             })}
           </div>
         )}
       </section>
+
+      <DocumentPreviewModal
+        open={Boolean(previewTarget)}
+        entityId={activeEntityId}
+        documentId={previewTarget?.documentId ?? null}
+        proposedJournal={previewTarget?.journalEntry ?? null}
+        onClose={() => setPreviewTarget(null)}
+      />
     </div>
   );
 }
